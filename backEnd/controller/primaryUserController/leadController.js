@@ -79,6 +79,9 @@ export const GetallfollowupList = async (req, res) => {
       header,
       from = null,
       ownLead = "false",
+      ownFollowup = "false",
+      page = "1",
+      limit = "50",
     } = req.query;
     if (!isValidObjectId(loggeduserid) || !isValidObjectId(branchSelected)) {
       return res.status(400).json({
@@ -109,6 +112,11 @@ export const GetallfollowupList = async (req, res) => {
     const isDashboardAll = from === "dashboardAll";
     const isNewMode = isViewMode || hasValidHeader
     const isClosedFollowupMode = pendingfollowup === "false" && !isViewMode;
+    const pageNumber = Math.max(Number.parseInt(page, 10) || 1, 1);
+    const limitNumber = Math.min(
+      Math.max(Number.parseInt(limit, 10) || 50, 1),
+      100
+    );
 
     let query = {};
 
@@ -193,7 +201,7 @@ export const GetallfollowupList = async (req, res) => {
         followupClosed: false,
       };
 
-      if (role !== "Admin") {
+      if (role !== "Admin" || ownFollowup === "true") {
         followupMatch.$or = [
           { submittedUser: userObjectId },
           { taskallocatedTo: userObjectId },
@@ -220,7 +228,7 @@ export const GetallfollowupList = async (req, res) => {
         followupClosed: true,
       };
 
-      if (role !== "Admin") {
+      if (role !== "Admin" || ownFollowup === "true") {
         followupMatch.$or = [
           { submittedUser: userObjectId },
           { taskallocatedTo: userObjectId },
@@ -250,7 +258,8 @@ export const GetallfollowupList = async (req, res) => {
     //   depth: null,
     //   colors: true,
     // });
-    const selectedfollowup = await LeadMaster.find(query)
+    const [selectedfollowup, totalRecords] = await Promise.all([
+      LeadMaster.find(query)
       .select([
         "leadId",
         "leadDate",
@@ -304,7 +313,12 @@ export const GetallfollowupList = async (req, res) => {
         model: Partner,
         options: { lean: true },
       })
-      .lean();
+      .sort({ leadDate: -1, _id: -1 })
+      .skip((pageNumber - 1) * limitNumber)
+      .limit(limitNumber)
+      .lean(),
+      LeadMaster.countDocuments(query),
+    ]);
     console.log("selecefolloowp", selectedfollowup.length)
 
     const followupLeads = [];
@@ -666,13 +680,35 @@ export const GetallfollowupList = async (req, res) => {
     if (followupLeads.length > 0) {
       return res.status(201).json({
         message: "leadfollowup found",
-        data: { followupLeads, ischekCollegueLeads },
+        data: {
+          followupLeads,
+          ischekCollegueLeads,
+          pagination: {
+            currentPage: pageNumber,
+            limit: limitNumber,
+            totalRecords,
+            totalPages: Math.ceil(totalRecords / limitNumber),
+            hasNextPage: pageNumber * limitNumber < totalRecords,
+            hasPreviousPage: pageNumber > 1,
+          },
+        },
       });
     }
 
     return res.status(200).json({
       message: "leadfollowup not found",
-      data: { followupLeads, ischekCollegueLeads },
+        data: {
+          followupLeads,
+          ischekCollegueLeads,
+          pagination: {
+            currentPage: pageNumber,
+            limit: limitNumber,
+            totalRecords,
+            totalPages: Math.ceil(totalRecords / limitNumber),
+            hasNextPage: false,
+            hasPreviousPage: pageNumber > 1,
+          },
+        },
     });
   } catch (error) {
     console.error("GetallfollowupList error:", error);

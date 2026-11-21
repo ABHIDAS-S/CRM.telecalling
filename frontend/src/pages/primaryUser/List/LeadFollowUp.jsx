@@ -43,8 +43,12 @@ import api from "../../../api/api"
 import SkeletonTable from "../../../components/loader/SkeletonTable"
 import { StaticSidebar } from "../../../components/primaryUser/StaticSidebar"
 import { toast } from "react-toastify"
-import UseFetch from "../../../hooks/useFetch"
-import React from "react"
+const EMPTY_LOCATION_STATE = Object.freeze({})
+const REFERENCE_QUERY_OPTIONS = {
+  staleTime: 5 * 60 * 1000,
+  gcTime: 30 * 60 * 1000,
+  refetchOnWindowFocus: false
+}
 
 const LeadFollowUp = () => {
   const location = useLocation()
@@ -52,7 +56,7 @@ const LeadFollowUp = () => {
   const reduxselectedBranch = useSelector(
     (branch) => branch.companyBranch.selectedBranch
   )
-  const safeState = location?.state || {}
+  const safeState = location?.state || EMPTY_LOCATION_STATE
   const nav = [
     { label: "Lead", path: "" },
     { label: "Lead follow-up", path: "" }
@@ -122,7 +126,6 @@ const LeadFollowUp = () => {
   console.log(pending)
   const [allocatedLeads, setAllocatedLeads] = useState([])
   const [loader, setLoader] = useState(false)
-  const [productwiseloader, setproductwiseloader] = useState(false)
   const [allocationOptions, setAllocationOptions] = useState([])
   const [selectedCompanyBranch, setselectedCompanyBranch] = useState("")
   console.log(selectedCompanyBranch)
@@ -164,6 +167,7 @@ const LeadFollowUp = () => {
   const [followupDateLoader, setfollowupDateLoader] = useState(false)
   const [input, setInput] = useState("")
   const [followupSearch, setFollowupSearch] = useState("")
+  const [currentPage, setCurrentPage] = useState(1)
   const [showFullRemarks, setShowFullRemarks] = useState("")
   const [errors, setErrors] = useState({})
   const [demosubmitError, setDemofollowersubmitError] = useState({})
@@ -202,15 +206,36 @@ const LeadFollowUp = () => {
     demoassignedDate: ""
   })
   console.log(demoData)
-  const { data: tasks } = UseFetch(`/lead/getallTask?removefollowup=true`)
-  console.log(tasks)
-  const { data: partners } = UseFetch("/customer/getallpartners")
-  const { data: branches } = UseFetch("/branch/getBranch")
-  const { data } = UseFetch("/auth/getallUsers")
-  const { data: branchProduct } = UseFetch(
-    selectedCompanyBranch &&
-      `/product/getallbranchProduct?branch=${selectedCompanyBranch}`
-  )
+  // These reference lists are reused across the CRM. Keeping them in the
+  // React Query cache avoids re-downloading the same data whenever this page
+  // is opened from a dashboard or another lead screen.
+  const { data: tasks } = useQuery({
+    queryKey: ["lead-tasks", "without-followup"],
+    queryFn: async () => (await api.get("/lead/getallTask?removefollowup=true")).data?.data,
+    ...REFERENCE_QUERY_OPTIONS
+  })
+  const { data: partners } = useQuery({
+    queryKey: ["partners"],
+    queryFn: async () => (await api.get("/customer/getallpartners")).data?.data,
+    ...REFERENCE_QUERY_OPTIONS
+  })
+  const { data: branches } = useQuery({
+    queryKey: ["branches"],
+    queryFn: async () => (await api.get("/branch/getBranch")).data?.data,
+    ...REFERENCE_QUERY_OPTIONS
+  })
+  const { data: usersData } = useQuery({
+    queryKey: ["users"],
+    queryFn: async () => (await api.get("/auth/getallUsers")).data?.data,
+    ...REFERENCE_QUERY_OPTIONS
+  })
+  const { data: branchProduct } = useQuery({
+    queryKey: ["branch-products", selectedCompanyBranch],
+    queryFn: async () =>
+      (await api.get(`/product/getallbranchProduct?branch=${selectedCompanyBranch}`)).data?.data,
+    enabled: Boolean(selectedCompanyBranch),
+    ...REFERENCE_QUERY_OPTIONS
+  })
   const { data: productwiseResponse, isLoading: productloader } = useQuery({
     queryKey: [
       "productwise-followups",
@@ -953,7 +978,6 @@ const LeadFollowUp = () => {
       // keep full loggedUser object, just compare ids
       setOwnFollowUp(staffIdFromState === loggedUser._id)
       console.log(staffIdFromState === loggedUser._id)
-      setproductwiseloader(true)
       try {
         const res = await api.get(
           `/lead/getallLeadFollowUpforselectedProduct?branchSelected=${selectedbranch}` +
@@ -1246,7 +1270,6 @@ const LeadFollowUp = () => {
         }
 
         console.log("hh")
-        setproductwiseloader(false)
         // console.log(pending)
         // console.log(ownFollowUp)
         // console.log(res.data.followupLeads.length)
@@ -1361,6 +1384,27 @@ const LeadFollowUp = () => {
 
   const finalPending = pending !== undefined ? pending : safeState?.pending
 
+  // A new follow-up scope must always start on its first page. This prevents
+  // a previous page number from producing an empty result after a branch,
+  // status, or date-range change.
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [
+    reduxselectedBranch,
+    safeState?.staffId,
+    finalPending,
+    dates.startDate,
+    dates.endDate,
+    safeState?.header,
+    safeState?.from,
+    safeState?.viewMode,
+    safeState?.ownlead,
+    safeState?.istotal,
+    safeState?.staffRole,
+    loggedUser?.role,
+    ownFollowUp
+  ])
+
   // const followupUrl =
   //   shouldFetch
   //     ? `/lead/getallLeadFollowUp?branchSelected=${selectedCompanyBranch}` +
@@ -1386,7 +1430,9 @@ const LeadFollowUp = () => {
       `&endDate=${safeState?.viewMode || pending === false ? dates.endDate : null}` +
       `${safeState?.header ? `&header=${safeState.header}` : ""}` +
       `${safeState?.from ? `&from=${safeState.from}` : ""}` +
-      `${safeState?.from === "salesFunnel" ? `&ownLead=${safeState?.ownlead === true}` : ""}`
+      `${safeState?.from === "salesFunnel" ? `&ownLead=${safeState?.ownlead === true}` : ""}` +
+      `${safeState?.staffId ? "" : `&ownFollowup=${ownFollowUp === true}`}` +
+      `&page=${currentPage}&limit=50`
     : null
   console.log(dates)
   console.log(safeState)
@@ -1416,7 +1462,9 @@ const LeadFollowUp = () => {
       safeState?.ownlead === true,
       safeState?.istotal === true,
       safeState?.staffRole || "",
-      loggedUser?.role || ""
+      loggedUser?.role || "",
+      ownFollowUp,
+      currentPage
     ],
     queryFn: async () => {
       const res = await api.get(followupUrl)
@@ -1433,6 +1481,7 @@ const LeadFollowUp = () => {
   })
   const showInitialSkeleton =
     !isQueryReady || isPending || (isFetching && !loggedusersallocatedleads)
+  const pagination = loggedusersallocatedleads?.pagination
   console.log(showInitialSkeleton)
   console.log(loggedusersallocatedleads)
   // console.log(url)
@@ -1440,11 +1489,11 @@ const LeadFollowUp = () => {
 
   // Initial loggedUser + branches from dashboard
   useEffect(() => {
-    if (!safeState.branchId || !branches || !data) return
+    if (!safeState.branchId || !branches || !usersData) return
     console.log(safeState.branchId)
     console.log(safeState)
     console.log("Hhh")
-    const { allusers = [], allAdmins = [] } = data
+    const { allusers = [], allAdmins = [] } = usersData
     const mergeduser = [...allusers, ...allAdmins]
     if (safeState.staffId) {
       const filtereduser = mergeduser.find(
@@ -1471,7 +1520,7 @@ const LeadFollowUp = () => {
       startDate: safeState?.filterRange?.startDate,
       endDate: safeState?.filterRange?.endDate
     })
-  }, [branches, data, safeState.branchId, safeState.staffId])
+  }, [branches, usersData, safeState.branchId, safeState.staffId])
   useEffect(() => {
     const userData = localStorage.getItem("user")
     if (!userData) return
@@ -1552,9 +1601,9 @@ const LeadFollowUp = () => {
 
   // partners + allocation options
   useEffect(() => {
-    if (data && selectedCompanyBranch && partners && partners.length > 0) {
+    if (usersData && selectedCompanyBranch && partners && partners.length > 0) {
       setPartner(partners)
-      const { allusers = [], allAdmins = [] } = data
+      const { allusers = [], allAdmins = [] } = usersData
       // const filteredSelectedBranchStaffs = allusers.filter((user) =>
 
       //   user.selected?.some((sel) => sel.branch_id === selectedCompanyBranch)
@@ -1574,7 +1623,7 @@ const LeadFollowUp = () => {
         }))
       )
     }
-  }, [data, selectedCompanyBranch, partners])
+  }, [usersData, selectedCompanyBranch, partners])
 
   // close filter dropdown on outside click
   useEffect(() => {
@@ -3136,7 +3185,7 @@ console.log("hhh")
     <div className="h-full  bg-[#ADD8E6] overflow-hidden">
       <div className="flex h-full  flex-row">
         <div className="flex flex-1 flex-col overflow-hidden min-h-0">
-          {(loading || productloader || productwiseloader) && (
+          {(loading || productloader) && (
             <BarLoader
               cssOverride={{ width: "100%", height: "4px" }}
               color="#4A90E2"
@@ -3395,6 +3444,31 @@ console.log("hhh")
                 </div>
               )}
             </div>
+            {pagination?.totalPages > 1 && (
+              <div className="flex items-center justify-between gap-3 px-4 pb-3 text-xs text-slate-600 md:px-6">
+                <span>
+                  Page {pagination.currentPage} of {pagination.totalPages} · {pagination.totalRecords} leads
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((page) => Math.max(page - 1, 1))}
+                    disabled={!pagination.hasPreviousPage || isFetching}
+                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-semibold transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((page) => page + 1)}
+                    disabled={!pagination.hasNextPage || isFetching}
+                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-semibold transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
         {showModal && (
