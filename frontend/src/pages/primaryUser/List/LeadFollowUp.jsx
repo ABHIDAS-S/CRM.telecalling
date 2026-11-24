@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useDeferredValue, useMemo } from "react"
 import { Pencil } from "lucide-react"
 import { useLocation, useNavigate } from "react-router-dom"
 
@@ -7,7 +7,7 @@ import Breadcrumb from "../../../components/common/Breadcrumb"
 import { formatDate } from "../../../utils/dateUtils"
 import MyDatePicker from "../../../components/common/MyDatePicker"
 import { FaSpinner } from "react-icons/fa"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { LeadhistoryModal } from "../../../components/primaryUser/LeadhistoryModal"
 import NoDataAvailable from "../../../components/NodataAvailable"
 import { CollectionupdateModal } from "../../../components/primaryUser/CollectionupdateModal"
@@ -89,6 +89,7 @@ const LeadFollowUp = () => {
 
   const [expandedRows, setExpandedRows] = useState(new Set())
   const [selectedData, setselectedData] = useState(null)
+  const [selectedLeadDetailsLoading, setSelectedLeadDetailsLoading] = useState(false)
 
   const [collectionData, setcollectionData] = useState({})
   console.log(collectionData)
@@ -1474,6 +1475,7 @@ const LeadFollowUp = () => {
     enabled: isQueryReady,
     staleTime: 30 * 1000, // 30 seconds
     gcTime: 5 * 60 * 1000, // keep cache 05 minutes
+    placeholderData: keepPreviousData,
 
     refetchOnMount: false,
     refetchOnWindowFocus: false,
@@ -1483,7 +1485,6 @@ const LeadFollowUp = () => {
     !isQueryReady || isPending || (isFetching && !loggedusersallocatedleads)
   const pagination = loggedusersallocatedleads?.pagination
   console.log(showInitialSkeleton)
-  console.log(loggedusersallocatedleads)
   // console.log(url)
   console.log(loggedusersallocatedleads?.followupLeads?.length)
 
@@ -2470,6 +2471,7 @@ const LeadFollowUp = () => {
   }
   // MODIFIED: Fetch updated lead data after collection update
   const fetchUpdatedLeadData = async (leadDocId) => {
+    setSelectedLeadDetailsLoading(true)
     try {
       const response = await api.get(`/lead/getLeadById/${leadDocId}`)
       if (response.status === 200) {
@@ -2479,6 +2481,8 @@ const LeadFollowUp = () => {
     } catch (error) {
       console.error("Error fetching updated lead data:", error)
       toast.error("Failed to refresh lead data")
+    } finally {
+      setSelectedLeadDetailsLoading(false)
     }
   }
   console.log(formData)
@@ -2657,7 +2661,6 @@ const LeadFollowUp = () => {
   }
 
   const handleFollowUp = (Item) => {
-    console.log(Item)
 
     setshowFollowupModal(true)
     setFormData((prev) => ({
@@ -2669,7 +2672,10 @@ const LeadFollowUp = () => {
       followUpDate: new Date().toISOString().split("T")[0]
     }))
 
-    setselectedData(Item)
+    // The paginated table intentionally excludes payment history. Fetch the
+    // complete lead only for the follow-up modal, where payment data is used.
+    setselectedData(null)
+    void fetchUpdatedLeadData(Item._id)
 
     // Reset payment session flag when opening new follow-up
     setPaymentUpdatedInSession(false)
@@ -2745,7 +2751,6 @@ console.log("hhh")
       .trim()
       .toUpperCase()
   const LeadRow = ({ item, index }) => {
-    console.log(item)
     if (item.leadId === "00108") {
       console.log("hhh")
       console.log(item?.taskfromFollowup)
@@ -3137,50 +3142,51 @@ console.log("hhh")
     </table>
   )
   const currentData = statusAllocated ? allocatedLeads : tableData
+  const deferredFollowupSearch = useDeferredValue(followupSearch)
+  const normalizedFollowupSearch = deferredFollowupSearch.trim().toLowerCase()
+  const visibleData = useMemo(() => {
+    if (!normalizedFollowupSearch) return currentData
 
-  const normalizedFollowupSearch = followupSearch.trim().toLowerCase()
-  const visibleData = normalizedFollowupSearch
-    ? (currentData || [])
-        .map((group) => ({
-          ...group,
-          leads: (group?.leads || []).filter((lead) => {
-            const customerName =
-              lead?.customerName?.customerName ||
-              lead?.customerName?.name ||
-              lead?.customerName ||
+    return (currentData || [])
+      .map((group) => ({
+        ...group,
+        leads: (group?.leads || []).filter((lead) => {
+          const customerName =
+            lead?.customerName?.customerName ||
+            lead?.customerName?.name ||
+            lead?.customerName ||
+            ""
+          const productNames = (lead?.leadFor || []).map(
+            (product) =>
+              product?.productorServiceName ||
+              product?.productorServiceId?.shortName ||
+              product?.productorServiceId?.productName ||
+              product?.productorServiceId?.serviceName ||
+              product?.productName ||
               ""
-            const productNames = (lead?.leadFor || []).map(
-              (product) =>
-                product?.productorServiceName ||
-                product?.productorServiceId?.shortName ||
-                product?.productorServiceId?.productName ||
-                product?.productorServiceId?.serviceName ||
-                product?.productName ||
-                ""
-            )
+          )
 
-            return [customerName, ...productNames].some((value) =>
-              String(value).toLowerCase().includes(normalizedFollowupSearch)
-            )
-          })
-        }))
-        .filter((group) => group.leads.length > 0)
-    : currentData
+          return [customerName, ...productNames].some((value) =>
+            String(value).toLowerCase().includes(normalizedFollowupSearch)
+          )
+        })
+      }))
+      .filter((group) => group.leads.length > 0)
+  }, [currentData, normalizedFollowupSearch])
 
-  const visibleLeadCount = Array.isArray(visibleData)
-    ? visibleData.reduce(
-        (count, group) => count + (Array.isArray(group?.leads) ? group.leads.length : 0),
-        0
-      )
-    : 0
+  const visibleLeadCount = useMemo(
+    () =>
+      Array.isArray(visibleData)
+        ? visibleData.reduce(
+            (count, group) =>
+              count + (Array.isArray(group?.leads) ? group.leads.length : 0),
+            0
+          )
+        : 0,
+    [visibleData]
+  )
 
-  const hasLeads = () => {
-    if (!Array.isArray(visibleData) || visibleData.length === 0) return false
-    return visibleData.some(
-      (group) => Array.isArray(group?.leads) && group.leads.length > 0
-    )
-  }
-  console.log(currentData)
+  const hasVisibleLeads = visibleLeadCount > 0
   return (
     <div className="h-full  bg-[#ADD8E6] overflow-hidden">
       <div className="flex h-full  flex-row">
@@ -3387,7 +3393,7 @@ console.log("hhh")
             {/* <div className=" min-h-0 overflow-auto rounded-lg shadow-xl mx-2 md:mx-3 mb-3 bg-white">
               {loading ? (
                 <SkeletonTable rows={7} />
-              ) : hasLeads() ? (
+              ) : hasVisibleLeads ? (
                 renderTable(visibleData)
               ) : (
                 <NoDataAvailable
@@ -3422,7 +3428,7 @@ console.log("hhh")
                     Retry
                   </button>
                 </div>
-              ) : hasLeads() ? (
+              ) : hasVisibleLeads ? (
                 renderTable(visibleData)
               ) : (
                 <NoDataAvailable
@@ -3435,7 +3441,7 @@ console.log("hhh")
               )}
 
               {/* Background refresh overlay: old data remains visible */}
-              {isFetching && !showInitialSkeleton && hasLeads() && (
+              {isFetching && !showInitialSkeleton && hasVisibleLeads && (
                 <div className="absolute inset-0 z-20 grid place-items-center bg-white/35 backdrop-blur-[1px]">
                   <div className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-medium text-blue-700 shadow-md">
                     <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
@@ -3813,9 +3819,10 @@ console.log("hhh")
                       "followup_closed_and_lead_closed") && (
                     <div className="rounded-2xl p-5 bg-white/80 border border-white shadow-sm">
                       <label className="flex items-start gap-3 cursor-pointer group mb-1">
-                        <input
+                          <input
                           type="checkbox"
                           checked={ishavePayment}
+                            disabled={selectedLeadDetailsLoading}
                           onChange={() => {
                             setcollectionUpdateModal(true)
                             setishavePayment(!ishavePayment)
@@ -3830,7 +3837,9 @@ console.log("hhh")
                             Collection Advance
                           </span>
                           <p className="text-xs text-gray-500 mt-0.5">
-                            Check if payment has been collected
+                            {selectedLeadDetailsLoading
+                              ? "Loading payment details..."
+                              : "Check if payment has been collected"}
                           </p>
                         </div>
                       </label>

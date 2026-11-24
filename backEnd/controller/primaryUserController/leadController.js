@@ -293,7 +293,6 @@ export const GetallfollowupList = async (req, res) => {
         "balanceAmount",
         "totalPaidAmount",
         "remark",
-        "paymentHistory",
         "reallocatedTo",
         "activityLog",
         "followupClosed",
@@ -329,8 +328,6 @@ export const GetallfollowupList = async (req, res) => {
     const taskIds = new Set();
     const taskByIds = new Set();
     const leadForBuckets = {};
-    const paymentEntryBuckets = {};
-    const receivedByBuckets = {};
     const preprocessedLeads = [];
 
     const isDateInRange = (value) => {
@@ -455,24 +452,6 @@ export const GetallfollowupList = async (req, res) => {
         }
       }
 
-      for (const history of lead.paymentHistory || []) {
-        if (history.receivedModel && history.receivedBy) {
-          receivedByBuckets[history.receivedModel] ||= new Set();
-          receivedByBuckets[history.receivedModel].add(
-            String(history.receivedBy)
-          );
-        }
-
-        for (const entry of history.paymentEntries || []) {
-          if (entry.productorServicemodel && entry.productorServiceId) {
-            paymentEntryBuckets[entry.productorServicemodel] ||= new Set();
-            paymentEntryBuckets[entry.productorServicemodel].add(
-              String(entry.productorServiceId)
-            );
-          }
-        }
-      }
-
       preprocessedLeads.push({
         lead,
         activity,
@@ -499,8 +478,6 @@ export const GetallfollowupList = async (req, res) => {
       allocatedByMaps,
       submittedUserMaps,
       leadForMaps,
-      paymentEntryMaps,
-      receivedByMaps,
       taskMap,
       taskByMap,
     ] = await Promise.all([
@@ -509,8 +486,6 @@ export const GetallfollowupList = async (req, res) => {
       bucketFetcher(allocatedByBuckets, "name"),
       bucketFetcher(submittedUserBuckets, "name"),
       bucketFetcher(leadForBuckets, "productName name"),
-      bucketFetcher(paymentEntryBuckets, "productName name"),
-      bucketFetcher(receivedByBuckets, "name"),
       Task.find({ _id: { $in: [...taskIds] } }).select("taskName").lean(),
       Task.find({ _id: { $in: [...taskByIds] } }).select("taskName").lean(),
     ]);
@@ -588,38 +563,6 @@ export const GetallfollowupList = async (req, res) => {
         };
       });
 
-      const populatedpaymentHistory = (lead.paymentHistory || []).map(
-        (history) => {
-          const populatedhistory = { ...history };
-
-          if (history.receivedModel && history.receivedBy) {
-            populatedhistory.receivedBy =
-              receivedByMaps
-                .get(history.receivedModel)
-                ?.get(String(history.receivedBy)) || null;
-          }
-
-          if (Array.isArray(history.paymentEntries)) {
-            populatedhistory.paymentEntries = history.paymentEntries.map(
-              (entry) => {
-                const populatedEntry = { ...entry };
-
-                if (entry.productorServicemodel && entry.productorServiceId) {
-                  populatedEntry.productorServiceId =
-                    paymentEntryMaps
-                      .get(entry.productorServicemodel)
-                      ?.get(String(entry.productorServiceId)) || null;
-                }
-
-                return populatedEntry;
-              }
-            );
-          }
-
-          return populatedhistory;
-        }
-      );
-
       const lastActivity = activity[activity.length - 1] || {};
       let neverfollowuped = false;
       let Nextfollowup = false;
@@ -650,8 +593,6 @@ export const GetallfollowupList = async (req, res) => {
       const leadObject = {
         ...lead,
         leadBy,
-        paymentHistory: populatedpaymentHistory,
-        originalpaymentHistory: populatedpaymentHistory,
         leadFor: populatedLeadFor,
         allocatedTo,
         allocatedBy,
