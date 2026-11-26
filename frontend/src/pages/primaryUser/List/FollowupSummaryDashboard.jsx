@@ -5,6 +5,7 @@ import UseFetch from "../../../hooks/useFetch"
 import { getLocalStorageItem } from "../../../helper/localstorage"
 import { useNavigate } from "react-router-dom"
 import { PerformanceModal } from "../../../components/primaryUser/PerformanceModal"
+import MyDatePicker from "../../../components/common/MyDatePicker"
 import { StaticSidebar } from "../../../components/primaryUser/StaticSidebar"
 import AdminHeader from "../../../header/AdminHeader"
 import StaffHeader from "../../../header/StaffHeader"
@@ -199,12 +200,27 @@ useEffect(() => {
     "Conversion %"
   ]
 
-  const handleStartChange = (value) => {
-    setdate((prev) => ({ ...prev, startDate: value }))
-  }
+  const setDateRange = (updater) => {
+    setdate((currentDateRange) => {
+      const nextDateRange =
+        typeof updater === "function" ? updater(currentDateRange) : updater
+      const toDateInputValue = (value) => {
+        if (!value) return ""
+        if (typeof value === "string") return value
 
-  const handleEndChange = (value) => {
-    setdate((prev) => ({ ...prev, endDate: value }))
+        const localDate = new Date(value)
+        localDate.setMinutes(
+          localDate.getMinutes() - localDate.getTimezoneOffset()
+        )
+        return localDate.toISOString().split("T")[0]
+      }
+
+      return {
+        ...nextDateRange,
+        startDate: toDateInputValue(nextDateRange.startDate),
+        endDate: toDateInputValue(nextDateRange.endDate)
+      }
+    })
   }
   console.log(date)
   console.log("hhhh")
@@ -614,29 +630,13 @@ header:"Converted",
                     </div>
                   </div>
 
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[11px] font-medium text-slate-500">
-                      From
-                    </span>
-                    <input
-                      type="date"
-                      value={date.startDate}
-                      onChange={(e) => handleStartChange(e.target.value)}
-                      className="h-8 rounded-md border border-slate-200 bg-slate-50 px-2 text-xs text-slate-800
-                 shadow-inner focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500"
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[11px] font-medium text-slate-500">
-                      To
-                    </span>
-                    <input
-                      type="date"
-                      value={date.endDate}
-                      onChange={(e) => handleEndChange(e.target.value)}
-                      className="h-8 rounded-md border border-slate-200 bg-slate-50 px-2 text-xs text-slate-800
-                 shadow-inner focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500"
+                  <div className="min-w-[17rem]">
+                    <MyDatePicker
+                      setDates={setDateRange}
+                      dates={date}
+                      compact
+                      inlineOnMobile
+                      paymentHistoryStyle
                     />
                   </div>
                 </div>

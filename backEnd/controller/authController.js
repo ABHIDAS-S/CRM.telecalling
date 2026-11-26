@@ -12421,7 +12421,7 @@ export const DeleteUser = async (req, res) => {
 
 export const GetStaffCallList = async (req, res) => {
   try {
-    const { startDate, endDate } = req.query
+    const { startDate, endDate, branchName } = req.query
 
     const start = new Date(startDate)
     start.setHours(0, 0, 0, 0)
@@ -12429,242 +12429,139 @@ export const GetStaffCallList = async (req, res) => {
     const end = new Date(endDate)
     end.setHours(23, 59, 59, 999)
 
-    const [staff, admins] = await Promise.all([
-      Staff.find().lean(),
-      Admin.find().lean()
-    ])
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+      return res.status(400).json({ message: "A valid start and end date are required" })
+    }
 
-    const allUsers = [...staff, ...admins]
-
-    const userMap = new Map(
-      allUsers.map((user) => [
-        user._id.toString(),
+    const [staff, admins, summaries] = await Promise.all([
+      Staff.find().select("_id name username fullName selected").lean(),
+      Admin.find().select("_id name username fullName selected").lean(),
+      CallRegistration.aggregate([
         {
-          _id: user._id,
-          name: user.name || user.username || user.fullName || "Unknown",
-          selected: user.selected ?? false,
-          type: staff.some((s) => s._id.toString() === user._id.toString())
-            ? "staff"
-            : "admin"
-        }
-      ])
-    )
-
-    const customerCalls = await CallRegistration.aggregate([
-      {
-        $match: {
-          callregistration: { $exists: true, $ne: [] },
-          "callregistration.formdata.attendedBy": { $type: "array" }
-        }
-      },
-      {
-        $addFields: {
-          callregistration: {
-            $filter: {
-              input: "$callregistration",
-              as: "call",
-              cond: {
-                $gt: [
+          $match: {
+            "callregistration.formdata.attendedBy.calldate": {
+              $gte: String(startDate),
+              $lte: `${String(endDate)}\uffff`
+            },
+            ...(branchName ? { "callregistration.branchName": branchName } : {})
+          }
+        },
+        { $unwind: "$callregistration" },
+        {
+          $match: {
+            "callregistration.formdata.attendedBy.calldate": {
+              $gte: String(startDate),
+              $lte: `${String(endDate)}\uffff`
+            },
+            ...(branchName ? { "callregistration.branchName": branchName } : {})
+          }
+        },
+        { $unwind: "$callregistration.formdata.attendedBy" },
+        {
+          $set: {
+            attendanceDate: {
+              $convert: {
+                input: "$callregistration.formdata.attendedBy.calldate",
+                to: "date",
+                onError: null,
+                onNull: null
+              }
+            }
+          }
+        },
+        { $match: { attendanceDate: { $gte: start, $lte: end, $gt: new Date("2024-12-10") } } },
+        {
+          $group: {
+            _id: {
+              customer: "$_id",
+              registration: "$callregistration._id",
+              callerId: "$callregistration.formdata.attendedBy.callerId"
+            },
+            attendanceDate: { $first: "$attendanceDate" },
+            status: { $first: "$callregistration.formdata.status" },
+            completedBy: { $first: { $arrayElemAt: ["$callregistration.formdata.completedBy.callerId", 0] } },
+            attendeeIds: { $addToSet: "$callregistration.formdata.attendedBy.callerId" },
+            startTime: { $first: "$callregistration.timedata.startTime" },
+            endTime: { $first: "$callregistration.timedata.endTime" }
+          }
+        },
+        {
+          $set: {
+            colleagueSolved: {
+              $and: [
+                { $eq: ["$status", "solved"] },
+                { $in: ["$completedBy", "$attendeeIds"] }
+              ]
+            },
+            durationSeconds: {
+              $max: [
+                0,
+                {
+                  $floor: {
+                    $divide: [{ $subtract: ["$endTime", "$startTime"] }, 1000]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          $group: {
+            _id: "$_id.callerId",
+            solvedCalls: { $sum: { $cond: ["$colleagueSolved", 1, 0] } },
+            pendingCalls: { $sum: { $cond: [{ $ifNull: ["$completedBy", false] }, 0, 1] } },
+            colleagueSolved: {
+              $sum: {
+                $cond: [
+                  { $or: ["$colleagueSolved", { $eq: ["$status", "pending"] }] },
+                  0,
+                  1
+                ]
+              }
+            },
+            datecalls: { $sum: 1 },
+            totalDurationSeconds: { $sum: "$durationSeconds" },
+            todaysCalls: {
+              $sum: {
+                $cond: [
                   {
-                    $size: {
-                      $filter: {
-                        input: {
-                          $ifNull: ["$$call.formdata.attendedBy", []]
-                        },
-                        as: "attendee",
-                        cond: {
-                          $and: [
-                            { $ne: ["$$attendee.calldate", null] },
-                            { $ne: ["$$attendee.calldate", ""] },
-                            {
-                              $in: [
-                                { $type: "$$attendee.calldate" },
-                                ["string", "date"]
-                              ]
-                            },
-                            {
-                              $gte: [
-                                { $toDate: "$$attendee.calldate" },
-                                start
-                              ]
-                            },
-                            {
-                              $lte: [
-                                { $toDate: "$$attendee.calldate" },
-                                end
-                              ]
-                            }
-                          ]
-                        }
-                      }
-                    }
+                    $eq: [
+                      { $dateToString: { format: "%Y-%m-%d", date: "$attendanceDate" } },
+                      new Date().toISOString().slice(0, 10)
+                    ]
                   },
+                  1,
                   0
                 ]
               }
             }
           }
         }
-      },
-      {
-        $match: {
-          callregistration: { $ne: [] }
-        }
-      },
-      {
-        $lookup: {
-          from: "staffs",
-          localField: "callregistration.formdata.attendedBy.callerId",
-          foreignField: "_id",
-          as: "attendedByStaffDetails"
-        }
-      },
-      {
-        $lookup: {
-          from: "admins",
-          localField: "callregistration.formdata.attendedBy.callerId",
-          foreignField: "_id",
-          as: "attendedByAdminDetails"
-        }
-      },
-      {
-        $addFields: {
-          attendedByDetails: {
-            $concatArrays: [
-              { $ifNull: ["$attendedByStaffDetails", []] },
-              { $ifNull: ["$attendedByAdminDetails", []] }
-            ]
-          }
-        }
-      },
-      {
-        $project: {
-          customerName: 1,
-          callregistration: 1,
-          attendedByDetails: 1
-        }
-      }
+      ]).allowDiskUse(true)
     ])
 
-    const filteredCalls = customerCalls
-      .map((call) => {
-        const filteredCallRegistration = call.callregistration
-          .map((reg) => {
-            const attendedBy = Array.isArray(reg.formdata?.attendedBy)
-              ? reg.formdata.attendedBy
-              : []
+    const userMap = new Map()
+    staff.forEach((user) => userMap.set(user._id.toString(), { name: user.name || user.username || user.fullName || "Unknown", selected: user.selected ?? [], type: "staff" }))
+    admins.forEach((user) => userMap.set(user._id.toString(), { name: user.name || user.username || user.fullName || "Unknown", selected: user.selected ?? [], type: "admin" }))
 
-            const matchedAttendedBy = attendedBy.filter((entry) => {
-              if (!entry.calldate) return false
-              const callDate = new Date(entry.calldate)
-              return callDate >= start && callDate <= end
-            })
-
-            if (matchedAttendedBy.length > 0) {
-              return {
-                ...reg,
-                formdata: {
-                  ...reg.formdata,
-                  attendedBy: matchedAttendedBy
-                }
-              }
-            }
-
-            return null
-          })
-          .filter(Boolean)
-
+    const userCallsCount = summaries
+      .filter((summary) => summary?._id)
+      .map((summary) => {
+        const callerId = summary._id.toString()
+        const user = userMap.get(callerId)
         return {
-          ...call,
-          callregistration: filteredCallRegistration
+          callerId,
+          callerName: user?.name || callerId,
+          callerType: user?.type || "unknown",
+          selected: user?.selected || [],
+          solvedCalls: summary.solvedCalls || 0,
+          pendingCalls: summary.pendingCalls || 0,
+          colleagueSolved: summary.colleagueSolved || 0,
+          datecalls: summary.datecalls || 0,
+          totalDurationSeconds: summary.totalDurationSeconds || 0,
+          todaysCalls: summary.todaysCalls || 0
         }
       })
-      .filter((call) => call.callregistration.length > 0)
-
-    const userCallsCount = filteredCalls
-      .map((item) => {
-        return item.callregistration
-          .filter((calls) =>
-            calls.formdata.attendedBy.some((call) => {
-              const callDate = new Date(call.calldate)
-              const filterDate = new Date("2024-12-10")
-              return callDate > filterDate
-            })
-          )
-          .map((calls) => {
-            const uniqueCallerIds = new Set()
-
-            return calls.formdata.attendedBy
-              .filter((call) => {
-                const callerId = call.callerId?.toString()
-                if (!callerId) return false
-
-                if (uniqueCallerIds.has(callerId)) {
-                  return false
-                }
-
-                uniqueCallerIds.add(callerId)
-                return true
-              })
-              .map((call) => {
-                // Get today's date in `YYYY - MM - DD` format
-                const today = new Date().toISOString().split("T")[0]
-                const callDate = new Date(call.calldate).toISOString().split("T")[0]
-
-                const callerIdString = call?.callerId?.toString()
-                const matchedUser = callerIdString
-                  ? userMap.get(callerIdString)
-                  : null
-
-                const completedByCallerId =
-                  calls?.formdata?.completedBy?.[0]?.callerId?.toString?.() ||
-                  calls?.formdata?.completedBy?.[0]?.callerId?.toString() ||
-                  calls?.formdata?.completedBy?.[0]?.callerId
-
-                const isColleagueSolved =
-                  calls.formdata.status === "solved" &&
-                  calls.formdata.attendedBy.findIndex(
-                    (attendee) =>
-                      attendee?.callerId?.toString() === completedByCallerId
-                  ) !== -1
-
-                const callStart = new Date(calls?.timedata?.startTime).getTime()
-                const callEnd = new Date(calls?.timedata?.endTime).getTime()
-                const totalDurationSeconds =
-                  !Number.isNaN(callStart) &&
-                  !Number.isNaN(callEnd) &&
-                  callEnd >= callStart
-                    ? Math.floor((callEnd - callStart) / 1000)
-                    : 0
-
-                return {
-                  callDate: call.calldate,
-                  callerId: callerIdString || null,
-                  callerName: matchedUser
-                    ? matchedUser.name
-                    : call.callerId,
-                  callerType: matchedUser
-                    ? matchedUser.type
-                    : "unknown",
-                  callStatus: calls.formdata.status,
-                  colleagueSolved:
-                    isColleagueSolved && calls.formdata.status === "solved"
-                      ? 0
-                      : !isColleagueSolved &&
-                        calls.formdata.status === "pending"
-                        ? 0
-                        : 1,
-                  solvedCalls: isColleagueSolved ? 1 : 0,
-                  datecalls: 1,
-                  totalDurationSeconds,
-                  pendingCalls: calls.formdata.completedBy?.[0] ? 0 : 1,
-                  todaysCalls: callDate === today ? 1 : 0,
-                  selected: matchedUser ? matchedUser.selected : false
-                }
-              })
-          })
-      })
-      .flat(2)
 
     if (userCallsCount && userCallsCount.length) {
       return res.status(200).json({
@@ -12686,7 +12583,13 @@ export const GetStaffCallList = async (req, res) => {
 
 export const GetindividualStaffCall = async (req, res) => {
   try {
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate, staffId } = req.query;
+    const staffObjectId = staffId && mongoose.isValidObjectId(staffId)
+      ? new mongoose.Types.ObjectId(staffId)
+      : null;
+    if (staffId && !staffObjectId) {
+      return res.status(400).json({ message: "A valid staff id is required" });
+    }
     const start = new Date(startDate);
     start.setHours(0, 0, 0, 0); // Start of the day
     const end = new Date(endDate);
@@ -12698,7 +12601,10 @@ export const GetindividualStaffCall = async (req, res) => {
     const calls = await CallRegistration.aggregate([
       {
         $match: {
-          callregistration: { $exists: true, $ne: [] } // Ensure callregistration exists and is not empty
+          callregistration: { $exists: true, $ne: [] }, // Ensure callregistration exists and is not empty
+          ...(staffObjectId
+            ? { "callregistration.formdata.attendedBy.callerId": staffObjectId }
+            : {})
         }
       },
       {
@@ -12731,6 +12637,12 @@ export const GetindividualStaffCall = async (req, res) => {
                         as: "attendee",
                         cond: {
                           $and: [
+                            ...(staffObjectId
+                              ? [{ $in: [staffObjectId, { $ifNull: ["$$call.formdata.attendedBy.callerId", []] }] }]
+                              : []),
+                            ...(staffObjectId
+                              ? [{ $eq: ["$$attendee.callerId", staffObjectId] }]
+                              : []),
                             { $ne: ["$$attendee.calldate", null] },
                             { $ne: ["$$attendee.calldate", ""] },
                             { $in: [{ $type: "$$attendee.calldate" }, ["string", "date"]] },
@@ -12801,57 +12713,50 @@ export const GetindividualStaffCall = async (req, res) => {
     const customerMap = Object.fromEntries(customers.map((c) => [c._id.toString(), c.customerName]));
 
 
-    const userIds = new Set();
+    const [selectedStaff, selectedAdmin] = staffObjectId
+      ? await Promise.all([
+        Staff.findById(staffObjectId).select("name username fullName").lean(),
+        Admin.findById(staffObjectId).select("name username fullName").lean()
+      ])
+      : [null, null];
+    const selectedStaffName = selectedStaff?.name || selectedStaff?.username || selectedStaff?.fullName || selectedAdmin?.name || selectedAdmin?.username || selectedAdmin?.fullName || "Unknown";
 
-    for (const call of calls) {
-      for (const reg of call.callregistration) {
-        const attended = reg.formdata?.attendedBy;
-        if (Array.isArray(attended)) {
-          attended.forEach((a) => {
-            if (a?.callerId) userIds.add(a.callerId);
-          });
-        }
-
-        const completed = reg.formdata?.completedBy;
-        if (Array.isArray(completed)) {
-          completed.forEach((c) => {
-            if (c?.callerId) userIds.add(c.callerId);
-          });
-        }
-      }
-    }
-
-
-    const staff = await Staff.find({ _id: { $in: [...userIds] } }).select("name");
-    const staffMap = Object.fromEntries(staff.map((s) => [s._id.toString(), s.name]));
-    // Step 4: Replace IDs with names in attendedBy and completedBy
+    // Return only the fields used by the staff-call modal. Full registration
+    // objects made a one-year detail request several megabytes in size.
     const transformedCalls = calls.map((call) => {
       const updatedRegs = call.callregistration.map((reg) => {
-        const attended = Array.isArray(reg.formdata?.attendedBy)
-          ? reg.formdata.attendedBy.map((a) => ({
-            callerId: staffMap[a.callerId?.toString()] || "Unknown",
-          }))
-          : [];
-
         const completed = Array.isArray(reg.formdata?.completedBy)
           ? reg.formdata.completedBy.map((c) => ({
-            callerId: staffMap[c.callerId?.toString()] || "Unknown",
+            callerId: c.callerId?.toString() === staffObjectId?.toString()
+              ? selectedStaffName
+              : "Other",
           }))
           : [];
 
         return {
-          ...reg,
+          _id: reg._id,
+          license: reg.license,
+          timedata: {
+            startTime: reg.timedata?.startTime,
+            endTime: reg.timedata?.endTime,
+            token: reg.timedata?.token
+          },
           formdata: {
-            ...reg.formdata,
-            attendedBy: attended,
+            incomingNumber: reg.formdata?.incomingNumber,
+            description: reg.formdata?.description,
+            solution: reg.formdata?.solution,
+            status: reg.formdata?.status,
+            attendedBy: [{ callerId: selectedStaffName }],
             completedBy: completed,
           },
         };
       });
 
       return {
-        ...call,
+        _id: call._id,
+        customerName: customerMap[call.customerid.toString()] || call.customerName || "Unknown",
         customerid: customerMap[call.customerid.toString()] || "Unknown",
+        productDetails: call.productDetails.map((product) => ({ productName: product.productName })),
         callregistration: updatedRegs,
       };
     });

@@ -60,20 +60,6 @@ const getAllocationGroup = (allocation = {}) => {
   return null;
 };
 
-const getGroupMetrics = (allocations = [], groupKey) =>
-  allocations.reduce(
-    (metrics, allocation) => {
-      if (getAllocationGroup(allocation) !== groupKey) return metrics;
-      metrics.count += Number(allocation?.count || 0);
-      metrics.amount += Number(allocation?.amount || 0);
-      metrics.incentive += Number(
-        allocation?.incentive ?? allocation?.achieved ?? 0
-      );
-      return metrics;
-    },
-    { count: 0, amount: 0, incentive: 0 }
-  );
-
 const getInitials = (name = "") =>
   name
     .split(" ")
@@ -216,8 +202,66 @@ export default function IncentiveReport({ selectedYear, selectedPeriod }) {
       .filter((branch) => branch.users.length > 0);
   }, [branches, isSelfReport, loggeduser?._id, debouncedSearch]);
 
+  // Aggregate allocations once so the mobile cards, table rows, and footer
+  // do not repeatedly scan every user's allocation list during rendering.
+  const reportBranches = useMemo(
+    () =>
+      filteredBranches.map((branch) => {
+        const totals = Object.fromEntries(
+          incentiveGroups.map((group) => [
+            group.key,
+            { count: 0, amount: 0, incentive: 0 },
+          ])
+        );
+
+        const users = (branch.users || []).map((user) => {
+          const groupMetrics = Object.fromEntries(
+            incentiveGroups.map((group) => [
+              group.key,
+              { count: 0, amount: 0, incentive: 0 },
+            ])
+          );
+          let totalIncentive = 0;
+
+          (user.allocations || []).forEach((allocation) => {
+            totalIncentive += Number(allocation?.achieved || 0);
+
+            const groupKey = getAllocationGroup(allocation);
+            if (!groupKey) return;
+
+            const metrics = groupMetrics[groupKey];
+            metrics.count += Number(allocation?.count || 0);
+            metrics.amount += Number(allocation?.amount || 0);
+            metrics.incentive += Number(
+              allocation?.incentive ?? allocation?.achieved ?? 0
+            );
+          });
+
+          incentiveGroups.forEach((group) => {
+            const metrics = groupMetrics[group.key];
+            totals[group.key].count += metrics.count;
+            totals[group.key].amount += metrics.amount;
+            totals[group.key].incentive += metrics.incentive;
+          });
+
+          return { ...user, groupMetrics, totalIncentive };
+        });
+
+        return {
+          ...branch,
+          users,
+          totalIncentive: users.reduce(
+            (sum, user) => sum + user.totalIncentive,
+            0
+          ),
+          totals,
+        };
+      }),
+    [filteredBranches]
+  );
+
   const handleOpenUserLeads = useCallback((user) => {
-    const total = getUserTotal(user?.allocations);
+    const total = user?.totalIncentive ?? getUserTotal(user?.allocations);
 
     setSelectedUser(user);
     setSelectedAllocation({
@@ -362,7 +406,7 @@ export default function IncentiveReport({ selectedYear, selectedPeriod }) {
               </button>
             </div>
           </div>
-        ) : filteredBranches.length === 0 ? (
+        ) : reportBranches.length === 0 ? (
           <div className="grid min-h-56 place-items-center rounded-xl border border-dashed border-gray-200 bg-gray-50 px-4 text-center">
             <div>
               <Users className="mx-auto h-8 w-8 text-gray-300" />
@@ -375,14 +419,14 @@ export default function IncentiveReport({ selectedYear, selectedPeriod }) {
             </div>
           </div>
         ) : (
-          filteredBranches.map((branch) => {
+          reportBranches.map((branch) => {
             const users = Array.isArray(branch?.users) ? branch.users : [];
 
             return (
               <section key={branch.branchId} className="mb-5 last:mb-0 lg:mb-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
                 <div className="space-y-2 lg:hidden">
                   {users.map((user) => {
-                    const total = getUserTotal(user?.allocations);
+                    const total = user.totalIncentive;
 
                     return (
                       <button
@@ -413,7 +457,7 @@ export default function IncentiveReport({ selectedYear, selectedPeriod }) {
 
                         <div className="mt-3 grid grid-cols-1 gap-2 border-t border-gray-100 pt-3">
                           {incentiveGroups.map((group) => {
-                            const metrics = getGroupMetrics(user?.allocations, group.key);
+                            const metrics = user.groupMetrics[group.key];
                             return (
                               <div key={group.key} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2 text-xs">
                                 <p className="truncate font-semibold text-gray-500">{group.label}</p>
@@ -509,7 +553,7 @@ export default function IncentiveReport({ selectedYear, selectedPeriod }) {
 
                     <tbody>
                       {users.map((user) => {
-                        const total = getUserTotal(user?.allocations);
+                        const total = user.totalIncentive;
 
                         return (
                           <tr
@@ -530,7 +574,7 @@ export default function IncentiveReport({ selectedYear, selectedPeriod }) {
                             </td>
 
                             {incentiveGroups.flatMap((group) => {
-                              const metrics = getGroupMetrics(user?.allocations, group.key);
+                              const metrics = user.groupMetrics[group.key];
                               return [
                                 <td key={`${group.key}-count`} className="whitespace-nowrap border-r border-slate-200 px-1.5 py-2 text-center font-medium text-slate-700">
                                   {metrics.count}
@@ -555,16 +599,7 @@ export default function IncentiveReport({ selectedYear, selectedPeriod }) {
                       <tr>
                         <td className="sticky left-0 z-10 whitespace-nowrap bg-slate-50 px-3 py-2 shadow-[4px_0_8px_-6px_rgba(15,23,42,0.45)]">Total</td>
                         {incentiveGroups.flatMap((group) => {
-                          const metrics = users.reduce(
-                            (total, user) => {
-                              const userMetrics = getGroupMetrics(user?.allocations, group.key);
-                              total.count += userMetrics.count;
-                              total.amount += userMetrics.amount;
-                              total.incentive += userMetrics.incentive;
-                              return total;
-                            },
-                            { count: 0, amount: 0, incentive: 0 }
-                          );
+                          const metrics = branch.totals[group.key];
                           return [
                             <td key={`${group.key}-total-count`} className="whitespace-nowrap border-r border-slate-200 px-1.5 py-2 text-center">{metrics.count}</td>,
                             <td key={`${group.key}-total-amount`} className="whitespace-nowrap border-r border-slate-200 px-1.5 py-2 text-right">{formatAmount(metrics.amount)}</td>,
@@ -572,7 +607,7 @@ export default function IncentiveReport({ selectedYear, selectedPeriod }) {
                           ];
                         })}
                         <td className="sticky right-0 z-10 whitespace-nowrap bg-slate-50 px-3 py-2 text-right shadow-[-4px_0_8px_-6px_rgba(15,23,42,0.45)]">
-                          {formatAmount(users.reduce((sum, user) => sum + getUserTotal(user?.allocations), 0))}
+                          {formatAmount(branch.totalIncentive)}
                         </td>
                       </tr>
                     </tfoot>

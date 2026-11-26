@@ -39,16 +39,16 @@ import {
 
 const getCallTone = (call) => {
   const status = String(call?.formdata?.status || "").toLowerCase()
-  if (status === "online") return "bg-gradient-to-r from-blue-300 via-sky-100 to-blue-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(30,64,175,0.20)] hover:from-blue-400 hover:via-sky-200 hover:to-blue-300"
-  if (status === "solved") return "bg-gradient-to-r from-emerald-300 via-emerald-100 to-teal-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),inset_0_-1px_0_rgba(6,95,70,0.20)] hover:from-emerald-400 hover:via-emerald-200 hover:to-teal-300"
+  if (status === "online") return "border-l-[3px] border-l-blue-600 bg-blue-100/80 hover:bg-blue-200/80"
+  if (status === "solved") return "border-l-[3px] border-l-emerald-600 bg-emerald-100/80 hover:bg-emerald-200/80"
 
   const startDate = call?.timedata?.startTime
     ? new Date(call.timedata.startTime).toISOString().slice(0, 10)
     : ""
   const today = new Date().toISOString().slice(0, 10)
   return startDate === today
-    ? "bg-gradient-to-r from-amber-300 via-yellow-100 to-amber-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),inset_0_-1px_0_rgba(146,64,14,0.20)] hover:from-amber-400 hover:via-yellow-200 hover:to-amber-300"
-    : "bg-gradient-to-r from-rose-300 via-rose-100 to-red-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),inset_0_-1px_0_rgba(159,18,57,0.20)] hover:from-rose-400 hover:via-rose-200 hover:to-red-300"
+    ? "border-l-[3px] border-l-amber-600 bg-amber-100/80 hover:bg-amber-200/80"
+    : "border-l-[3px] border-l-rose-600 bg-rose-100/80 hover:bg-rose-200/80"
 }
 
 const formatCallDateTime = (value) => {
@@ -102,6 +102,7 @@ const Summary = () => {
   const [expandedCallRows, setExpandedCallRows] = useState({})
   const [customerSummary, setCustomerSummary] = useState([])
   const [customerCalls, setCustomerCalls] = useState([])
+  const [selectedCustomerDetails, setSelectedCustomerDetails] = useState(null)
   const [userCalls, setUserCalls] = useState([])
   const [callList, setCallList] = useState([])
   const [result, setResult] = useState({})
@@ -134,17 +135,11 @@ const now=new Date()
   const [selectedPeriod, setselectedPeriod] = useState("")
   const { data: branches, loading: branchLoader } =
     UseFetch("/branch/getBranch")
-  const { data: staffCallList, loading: staffLoader } = UseFetch(
-    isToggled &&
-      dates.startDate &&
-      dates.endDate &&
-      `/auth/staffcallList?startDate=${dates.startDate}&endDate=${dates.endDate}`
-  )
+  const [staffDetailsLoading, setStaffDetailsLoading] = useState(false)
+  const staffLoader = false
  const { data: branchProduct } = UseFetch(
     `/product/getallbranchProduct?branch=${selectedCompanyBranch}`
   )
-  console.log(staffCallList)
-  console.log("l")
   useEffect(() => {
     if (branches && branches.length > 0) {
       const userData = localStorage.getItem("user")
@@ -220,11 +215,6 @@ console.log(filteredselectedCategory)
     }
   }, [targetData])
   useEffect(() => {
-    if (staffCallList) {
-      setIndividualCallList(staffCallList)
-    }
-  }, [staffCallList])
-  useEffect(() => {
     const startDate = new Date()
 
     setDates({ startDate, endDate: startDate })
@@ -235,110 +225,56 @@ console.log(filteredselectedCategory)
     if (dates.startDate && dates.endDate && selectedBranch) {
       const fetchUserList = async () => {
         try {
-          const query = `startDate=${dates.startDate}&endDate=${dates.endDate}`
+          const query = new URLSearchParams({
+            startDate: toApiDate(dates.startDate),
+            endDate: toApiDate(dates.endDate),
+            ...(selectedBranch !== "All" && selectedbranchName
+              ? { branchName: selectedbranchName }
+              : {})
+          }).toString()
           const response = await api.get(`/auth/getStaffCallStatus?${query}`)
 
           const result = response.data.data
           if (result) {
             const processDataAndUpdateList = (data) => {
-              setUserList((prevList) => {
-                const updatedList = []
+              if (!Array.isArray(data)) {
+                console.error("Data is not an array", data)
+                return
+              }
 
-                if (!Array.isArray(data)) {
-                  console.error("Data is not an array", data)
-                  return prevList // keep existing list if something went wrong
+              const staffById = new Map()
+              data.flat().forEach((call) => {
+                const isInSelectedBranch =
+                  selectedBranch === "All" ||
+                  call.selected?.some(
+                    (selection) => String(selection.branch_id) === String(selectedBranch)
+                  )
+                if (!isInSelectedBranch || !call.callerId) return
+
+                const existing = staffById.get(String(call.callerId)) || {
+                  _id: call.callerId,
+                  name: call.callerName,
+                  solvedCalls: 0,
+                  pendingCalls: 0,
+                  colleagueSolved: 0,
+                  datecalls: 0,
+                  totalDurationSeconds: 0,
+                  todaysCalls: 0,
+                  selected: call.selected || []
                 }
 
-                // Step 2: Flatten the nested `data` array
-                const flattenedData = data.flat() // Flattens one level deep
-                // Pick dataset based on branch selection
-                const dataset =
-                  selectedBranch === "All"
-                    ? flattenedData
-                    : flattenedData.filter((call) =>
-                        call.selected?.some(
-                          (sel) => selectedBranch === sel.branch_id
-                        )
-                      )
-
-                dataset.forEach((item) => {
-                  const call = item // first call in the group
-
-                  const existingEntry = updatedList.find(
-                    (entry) => entry._id === call.callerId
-                  )
-
-                  if (existingEntry) {
-                    existingEntry.solvedCalls += call.solvedCalls || 0
-                    existingEntry.pendingCalls += call.pendingCalls || 0
-                    existingEntry.colleagueSolved += call.colleagueSolved || 0
-                    existingEntry.todaysCalls += call.todaysCalls || 0
-                    existingEntry.datecalls += call.datecalls || 0
-                  existingEntry.totalDurationSeconds += call.totalDurationSeconds || 0
-                  } else {
-                    updatedList.push({
-                      _id: call.callerId,
-                      name: call.callerName,
-                      solvedCalls: call.solvedCalls || 0,
-                      pendingCalls: call.pendingCalls || 0,
-                      colleagueSolved: call.colleagueSolved || 0,
-                      datecalls: call.datecalls || 0,
-                      totalDurationSeconds: call.totalDurationSeconds || 0,
-                      todaysCalls: call.todaysCalls || 0,
-                      selected: call.selected || []
-                    })
-                  }
-                })
-                return updatedList
+                existing.solvedCalls += Number(call.solvedCalls || 0)
+                existing.pendingCalls += Number(call.pendingCalls || 0)
+                existing.colleagueSolved += Number(call.colleagueSolved || 0)
+                existing.todaysCalls += Number(call.todaysCalls || 0)
+                existing.datecalls += Number(call.datecalls || 0)
+                existing.totalDurationSeconds += Number(call.totalDurationSeconds || 0)
+                staffById.set(String(call.callerId), existing)
               })
-              setcacheduserSummary((prevList) => {
-                const updatedList = []
 
-                if (!Array.isArray(data)) {
-                  console.error("Data is not an array", data)
-                  return prevList // keep existing list if something went wrong
-                }
-                const branchIds = branch.map((b) => b.branch_id)
-
-                // Step 2: Flatten the nested `data` array
-                const flattenedData = data.flat() // Flattens one level deep
-                // Step 3: Filter calls that have any selected branch matching `branchIds`
-                const filtered = flattenedData.filter((call) =>
-                  call.selected?.some((sel) =>
-                    branchIds.includes(sel.branch_id)
-                  )
-                )
-                filtered.forEach((item) => {
-                  const call = item // first call in the group
-
-                  const existingEntry = updatedList.find(
-                    (entry) => entry._id === call.callerId
-                  )
-
-                  if (existingEntry) {
-                    existingEntry.solvedCalls += call.solvedCalls || 0
-                    existingEntry.pendingCalls += call.pendingCalls || 0
-                    existingEntry.colleagueSolved += call.colleagueSolved || 0
-                    existingEntry.todaysCalls += call.todaysCalls || 0
-                    existingEntry.datecalls += call.datecalls || 0
-                  existingEntry.totalDurationSeconds += call.totalDurationSeconds || 0
-                  } else {
-                    updatedList.push({
-                      _id: call.callerId,
-                      name: call.callerName,
-                      solvedCalls: call.solvedCalls || 0,
-                      pendingCalls: call.pendingCalls || 0,
-                      colleagueSolved: call.colleagueSolved || 0,
-                      datecalls: call.datecalls || 0,
-                      totalDurationSeconds: call.totalDurationSeconds || 0,
-                      todaysCalls: call.todaysCalls || 0,
-                      selected: call.selected || []
-                    })
-                  }
-                })
-
-                return updatedList
-              })
+              const summary = [...staffById.values()]
+              setUserList(summary)
+              setcacheduserSummary(summary)
             }
             processDataAndUpdateList(result)
             setLoading(false)
@@ -352,94 +288,9 @@ console.log(filteredselectedCategory)
         fetchUserList()
         setLoading(true)
       } else {
-        if (callList && callList.length > 0 && selectedBranch) {
-          const customerSummaries = callList
-            .map((customer) => {
-              const startDate = toApiDate(dates.startDate)
-              const endDate = toApiDate(dates.endDate)
-
-              const filteredCalls = (customer.callregistration || []).filter((call) => {
-                const callDate = call?.timedata?.startTime
-                  ? new Date(call.timedata.startTime).toISOString().split("T")[0]
-                  : null
-                const isInRange = callDate && callDate >= startDate && callDate <= endDate
-                const isInSelectedBranch =
-                  selectedBranch === "All" || call?.branchName?.includes(selectedbranchName)
-                return isInRange && isInSelectedBranch
-              })
-
-              if (!filteredCalls.length) return null
-
-              const totalCalls = filteredCalls.length
-              const totalDurationSeconds = filteredCalls.reduce((total, call) => {
-                const start = new Date(call?.timedata?.startTime).getTime()
-                const end = new Date(call?.timedata?.endTime).getTime()
-                return total + (!Number.isNaN(start) && !Number.isNaN(end) && end >= start
-                  ? Math.floor((end - start) / 1000)
-                  : 0)
-              }, 0)
-
-              const solvedCalls = filteredCalls.filter((call) => {
-                const callDate = new Date(call.timedata.startTime)
-                  .toISOString()
-                  .split("T")[0]
-                return (
-                  call.formdata.status === "solved" && // Check if status is solved
-                  callDate >= startDate &&
-                  callDate <= endDate // Check if within date range
-                )
-              }).length
-
-              const pendingCalls = totalCalls - solvedCalls
-              const today = new Date().toISOString().split("T")[0]
-
-              const todaysCalls = filteredCalls.filter((call) => {
-                const callDate = new Date(call?.timedata?.startTime)
-                  .toISOString()
-                  .split("T")[0] // Convert call's startTime to a Date object
-                const isInDateRange =
-                  callDate >= startDate && callDate <= endDate // Check if within date range
-                const isToday = callDate === today // Check if the call is for today
-                return isInDateRange && isToday // Only include calls that match both criteria
-              }).length
-              // Extract unique last 3 mobile numbers (incomingNumber)
-              const uniqueIncomingNumbers = []
-              for (const call of filteredCalls) {
-                const num = call?.formdata?.incomingNumber
-                if (num && !uniqueIncomingNumbers.includes(num)) {
-                  uniqueIncomingNumbers.push(num)
-                }
-                if (uniqueIncomingNumbers.length === 3) break
-              }
-              // Extract unique last 3 mobile numbers (incomingNumber)
-              const uniqueSerialNumbers = []
-              for (const call of filteredCalls) {
-                const license = call?.license
-                if (license && !uniqueSerialNumbers.includes(license)) {
-                  uniqueSerialNumbers.push(license)
-                }
-              }
-              return {
-                customerId: customer._id,
-                customerName: customer.customerName,
-                totalCalls,
-                totalDurationSeconds,
-                solvedCalls,
-                pendingCalls,
-                todaysCalls,
-                mobileNumbers: uniqueIncomingNumbers,
-                serialNumbers: uniqueSerialNumbers
-              }
-            })
-            .filter(Boolean)
-          if (customerSummaries) {
-            setCustomerSummary(customerSummaries)
-            setCachedsummary(customerSummaries)
-          }
-        } else {
-          setCustomerSummary([])
-          setCachedsummary([])
-        }
+        const customerSummaries = Array.isArray(callList) ? callList : []
+        setCustomerSummary(customerSummaries)
+        setCachedsummary(customerSummaries)
       }
     }
   }, [callList, selectedBranch, selectedbranchName, isToggled, dates])
@@ -476,14 +327,62 @@ console.log(filteredselectedCategory)
   }, [searchTerm, cachedsummary, cachedUserlistsummary, isToggled])
 
   useEffect(() => {
+    if (!isModalOpen || !selectedCustomer || isToggled) return
+
+    const loadCustomerDetails = async () => {
+      setSelectedCustomerDetails(null)
+      try {
+        const response = await api.get(
+          `/customer/getSummaryCustomerCalls/${selectedCustomer.id}`,
+          {
+            params: {
+              startDate: toApiDate(dates.startDate),
+              endDate: toApiDate(dates.endDate),
+              ...(selectedBranch !== "All" && selectedbranchName
+                ? { branchName: selectedbranchName }
+                : {})
+            }
+          }
+        )
+        setSelectedCustomerDetails(response.data?.data || null)
+      } catch (error) {
+        console.error("Error fetching customer call details:", error)
+        setSelectedCustomerDetails(null)
+      }
+    }
+
+    loadCustomerDetails()
+  }, [isModalOpen, selectedCustomer, isToggled, dates, selectedBranch, selectedbranchName])
+
+  useEffect(() => {
+    if (!isModalOpen || !selectedUser || !isToggled) return
+
+    const loadStaffDetails = async () => {
+      setStaffDetailsLoading(true)
+      setIndividualCallList([])
+      try {
+        const response = await api.get("/auth/staffcallList", {
+          params: {
+            startDate: toApiDate(dates.startDate),
+            endDate: toApiDate(dates.endDate),
+            staffId: selectedUser._id
+          }
+        })
+        setIndividualCallList(response.data?.data || [])
+      } catch (error) {
+        console.error("Error fetching staff call details:", error)
+        setIndividualCallList([])
+      } finally {
+        setStaffDetailsLoading(false)
+      }
+    }
+
+    loadStaffDetails()
+  }, [isModalOpen, selectedUser, isToggled, dates])
+
+  useEffect(() => {
     if (isModalOpen && selectedCustomer) {
-      const selectedCustomerRecord =
-        callList.find(
-          (customer) =>
-            String(customer._id) === String(selectedCustomer.id) &&
-            customer.customerName === selectedCustomer.name
-        ) ||
-        callList.find((customer) => customer.customerName === selectedCustomer.name)
+      const selectedCustomerRecord = selectedCustomerDetails
 
       const customerData = selectedCustomerRecord
         ? [selectedCustomerRecord]
@@ -564,7 +463,7 @@ console.log(filteredselectedCategory)
         .map((item) => {
           const matchedCallregistration = item.callregistration.filter((call) =>
             call.formdata.attendedBy.some(
-              (attendee) => attendee.callerId === selectedUser
+              (attendee) => attendee.callerId === selectedUser?.name
             )
           )
 
@@ -593,10 +492,10 @@ console.log(filteredselectedCategory)
             }
 
             if (call.formdata.status.toLowerCase() === "solved") {
-              const attendedByCallerIds = call.formdata.completedBy.map(
-                (attendee) => attendee.callerId === selectedUser
+              const completedBySelectedUser = call.formdata.completedBy.some(
+                (attendee) => attendee.callerId === selectedUser?.name
               )
-              if (attendedByCallerIds) {
+              if (completedBySelectedUser) {
                 acc.solvedCalls++
               } else {
                 acc.colleagueSolvedCalls++
@@ -675,7 +574,7 @@ console.log(filteredselectedCategory)
         setLoading(false)
       }
     }
-  }, [isModalOpen, selectedUser, selectedCustomer, callList, dates, selectedBranch, selectedbranchName])
+  }, [isModalOpen, selectedUser, selectedCustomer, selectedCustomerDetails, indiviDualCallList, callList, dates, selectedBranch, selectedbranchName])
   useEffect(() => {
     if (!isToggled) {
       setSummaryPage(1)
@@ -701,8 +600,16 @@ console.log(filteredselectedCategory)
         } else {
           setLoadingMore(true)
         }
-        const response = await api.get("/customer/getselectedDateCalls", {
-          params: { startDate, endDate, page: summaryPage, limit: 50 }
+        const response = await api.get("/customer/getSummaryCustomerCalls", {
+          params: {
+            startDate,
+            endDate,
+            page: summaryPage,
+            limit: 50,
+            ...(selectedBranch !== "All" && selectedbranchName
+              ? { branchName: selectedbranchName }
+              : {})
+          }
         })
         const data = Array.isArray(response.data?.data) ? response.data.data : []
         setHasMoreSummaryPages(Boolean(response.data?.pagination?.hasMore))
@@ -710,8 +617,8 @@ console.log(filteredselectedCategory)
         if (loggedusers?.role === "Admin") {
           setCallList((currentCalls) => {
             if (isFirstPage) return data
-            const existingIds = new Set(currentCalls.map((customer) => String(customer._id)))
-            return [...currentCalls, ...data.filter((customer) => !existingIds.has(String(customer._id)))]
+            const existingIds = new Set(currentCalls.map((customer) => String(customer.customerId)))
+            return [...currentCalls, ...data.filter((customer) => !existingIds.has(String(customer.customerId)))]
           })
         } else {
           const userBranchName = new Set(
@@ -719,34 +626,27 @@ console.log(filteredselectedCategory)
           )
           const branchNamesArray = Array.from(userBranchName)
 
-          const filtered = data.filter(
-            (call) =>
-              Array.isArray(call?.callregistration) && // Check if callregistration is an array
-              call.callregistration.some((registration) => {
-                const hasMatchingBranch =
-                  Array.isArray(registration?.branchName) && // Check if branchName is an array
-                  registration.branchName.some(
-                    (branch) => branchNamesArray.includes(branch) // Check if any branch matches user's branches
-                  )
+          const filtered = data.filter((call) => {
+            if (!Array.isArray(call?.branchNames)) return false
+            const hasMatchingBranch = call.branchNames.some((branch) =>
+              branchNamesArray.includes(branch)
+            )
 
-                // If user has only one branch, ensure it matches exactly and no extra branches
-                if (branchNamesArray.length === 1) {
-                  return (
-                    hasMatchingBranch &&
-                    registration.branchName.length === 1 &&
-                    registration.branchName[0] === branchNamesArray[0]
-                  )
-                }
+            if (branchNamesArray.length === 1) {
+              return (
+                hasMatchingBranch &&
+                call.branchNames.length === 1 &&
+                call.branchNames[0] === branchNamesArray[0]
+              )
+            }
 
-                // If user has more than one branch, just check for any match
-                return hasMatchingBranch
-              })
-          )
+            return hasMatchingBranch
+          })
 
           setCallList((currentCalls) => {
             if (isFirstPage) return filtered
-            const existingIds = new Set(currentCalls.map((customer) => String(customer._id)))
-            return [...currentCalls, ...filtered.filter((customer) => !existingIds.has(String(customer._id)))]
+            const existingIds = new Set(currentCalls.map((customer) => String(customer.customerId)))
+            return [...currentCalls, ...filtered.filter((customer) => !existingIds.has(String(customer.customerId)))]
           })
         }
         } catch (error) {
@@ -770,7 +670,7 @@ console.log(filteredselectedCategory)
     } else {
       return
     }
-  }, [branch, loggedusers, dates, isToggled, summaryPage])
+  }, [branch, loggedusers, dates, isToggled, summaryPage, selectedBranch, selectedbranchName])
 
   useEffect(() => {
     if (isToggled || searchTerm?.trim() || loading || loadingMore || !hasMoreSummaryPages) return
@@ -899,6 +799,7 @@ setActiveUserId(userId)
     setCustomerCalls(null)
     setResult({})
     if (isToggled) {
+      setStaffDetailsLoading(true)
       setSelectedUser(item)
     } else {
       setSelectedCustomer({ id: item.customerId, name: item.customerName })
@@ -910,6 +811,8 @@ setActiveUserId(userId)
     // setLoading(true)
     setIsModalOpen(false)
     setSelectedCustomer(null)
+    setSelectedCustomerDetails(null)
+    setStaffDetailsLoading(false)
     setSelectedUser(null)
   }
   console.log(isModalOpen)
@@ -1040,7 +943,7 @@ console.log(selectedBranch)
                       </span>
                     </label>
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-[14.5rem]">
                     {dates.startDate && (
                       <MyDatePicker
                         setDates={setDates}
@@ -1049,6 +952,7 @@ console.log(selectedBranch)
                         inlineOnMobile
                         hideLabels
                         paymentHistoryStyle
+                        closeOnMouseLeave
                       />
                     )}
                   </div>
@@ -1151,7 +1055,7 @@ console.log(selectedBranch)
                           <td className="px-3 py-2.5 text-center text-xs">
                             <button
                               onClick={() =>
-                                openModal(isToggled ? item.name : item)
+            openModal(isToggled ? item : item)
                               }
                               className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100 hover:text-indigo-900"
                             >
@@ -1199,35 +1103,44 @@ console.log(selectedBranch)
       </div>
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-sm sm:p-5">
-          <div className="flex h-[calc(100dvh-1.5rem)] w-full max-w-[1500px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:h-[calc(100dvh-2.5rem)]">
-            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-gradient-to-r from-slate-900 to-indigo-950 px-4 py-3 text-white sm:px-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-md sm:p-6">
+          <div className="flex h-[calc(100dvh-1.5rem)] w-full max-w-[1480px] flex-col overflow-hidden rounded-[22px] border border-white/70 bg-slate-50 shadow-[0_24px_80px_rgba(15,23,42,0.42)] sm:h-[calc(100dvh-3rem)]">
+            <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 px-5 py-4 text-white sm:px-6">
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-300">Call activity</p>
-                <h2 className="truncate text-lg font-bold sm:text-xl">{isToggled ? selectedUser : customerCalls?.customerName || "Customer"} <span className="font-medium text-slate-300">Call Summary</span></h2>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-300">Activity report</p>
+                <h2 className="mt-0.5 truncate text-lg font-semibold tracking-tight sm:text-xl">{isToggled ? selectedUser?.name : customerCalls?.customerName || "Customer"} <span className="font-normal text-slate-300">· Call Summary</span></h2>
               </div>
-              <button type="button" onClick={closeModal} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-white/10 text-slate-100 transition hover:bg-white/20" aria-label="Close call summary"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={closeModal} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-slate-100 transition hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-sky-300" aria-label="Close call summary"><X className="h-4 w-4" /></button>
             </div>
-            <div className="grid shrink-0 grid-cols-2 gap-2 border-b border-slate-300 bg-slate-100 p-3 sm:grid-cols-4">
-              <Tiles title="Pending Calls" compact count={isToggled ? result?.pendingCalls : customerCalls?.pendingCalls} subtitle="Awaiting follow-up" icon={<PhoneMissed size={12} strokeWidth={2.2} />} style={{ background: "linear-gradient(135deg, #be123c 0%, #f43f5e 52%, #fda4af 100%)" }} />
-              <Tiles title="Solved Calls" compact count={isToggled ? result?.solvedCalls : customerCalls?.solvedCalls} subtitle="Resolved" icon={<BadgeCheck size={12} strokeWidth={2.2} />} style={{ background: "linear-gradient(135deg, #047857 0%, #34d399 52%, #99f6e4 100%)" }} />
-              <Tiles title="Today Pending Calls" compact count={isToggled ? result?.todaysCall : customerCalls?.todaysCalls} subtitle="Scheduled today" icon={<PhoneIncoming size={12} strokeWidth={2.2} />} style={{ background: "linear-gradient(135deg, #c2410c 0%, #f59e0b 52%, #fde68a 100%)" }} />
-              <Tiles title={isToggled ? "Colleague Solved" : "Online Calls"} compact count={isToggled ? result?.colleagueSolvedCalls : 0} subtitle={isToggled ? "Colleague resolved" : "Online"} icon={<PhoneCall size={12} strokeWidth={2.2} />} style={{ background: "linear-gradient(135deg, #1e3a8a 0%, #2563eb 55%, #93c5fd 100%)" }} />
+            <div className="grid shrink-0 grid-cols-2 gap-2 border-b border-slate-200 bg-white px-4 py-3 sm:grid-cols-4 sm:px-5">
+              <Tiles title="Pending Calls" compact count={isToggled ? result?.pendingCalls : customerCalls?.pendingCalls} subtitle="Awaiting follow-up" icon={<PhoneMissed size={12} strokeWidth={2.2} />} style={{ background: "linear-gradient(135deg, #9f1239 0%, #e11d48 100%)" }} />
+              <Tiles title="Solved Calls" compact count={isToggled ? result?.solvedCalls : customerCalls?.solvedCalls} subtitle="Resolved" icon={<BadgeCheck size={12} strokeWidth={2.2} />} style={{ background: "linear-gradient(135deg, #047857 0%, #10b981 100%)" }} />
+              <Tiles title="Today Pending Calls" compact count={isToggled ? result?.todaysCall : customerCalls?.todaysCalls} subtitle="Scheduled today" icon={<PhoneIncoming size={12} strokeWidth={2.2} />} style={{ background: "linear-gradient(135deg, #b45309 0%, #f59e0b 100%)" }} />
+              <Tiles title={isToggled ? "Colleague Solved" : "Online Calls"} compact count={isToggled ? result?.colleagueSolvedCalls : 0} subtitle={isToggled ? "Colleague resolved" : "Online"} icon={<PhoneCall size={12} strokeWidth={2.2} />} style={{ background: "linear-gradient(135deg, #1e40af 0%, #2563eb 100%)" }} />
             </div>
-            <div className="min-h-0 flex-1 overflow-auto bg-slate-100 p-3 sm:p-4">
-              <div className="h-full overflow-auto rounded-xl border border-slate-400 bg-white shadow-[0_8px_24px_rgba(15,23,42,0.16)]">
+            <div className="min-h-0 flex-1 overflow-auto bg-slate-100/80 p-3 sm:p-5">
+              <div className="relative h-full overflow-auto rounded-xl border border-slate-200 bg-white shadow-[0_10px_26px_rgba(15,23,42,0.10)]">
+              {isToggled && staffDetailsLoading && (
+                <div className="absolute inset-0 z-50 flex items-center justify-center bg-white/82 p-6 backdrop-blur-[2px]">
+                  <div className="flex w-full max-w-xs flex-col items-center rounded-2xl border border-slate-200 bg-white px-6 py-5 text-center shadow-[0_16px_40px_rgba(15,23,42,0.16)]">
+                    <span className="h-9 w-9 animate-spin rounded-full border-[3px] border-indigo-100 border-t-indigo-600" />
+                    <p className="mt-3 text-sm font-semibold text-slate-800">Loading call history</p>
+                    <p className="mt-1 text-xs leading-5 text-slate-500">Preparing the selected staff member’s activity report.</p>
+                  </div>
+                </div>
+              )}
               <table className="min-w-[1280px] w-full table-fixed border-separate border-spacing-0 text-[11px] text-slate-700 md:text-xs">
-                <thead className="sticky top-0 z-40 bg-slate-900">
-                  <tr className="bg-gradient-to-r from-slate-950 via-slate-800 to-slate-900 shadow-[inset_0_-1px_0_rgba(255,255,255,0.12)]">
-                    <th className="w-[4%] border-b border-slate-600 px-2 py-2 text-center text-[11px] font-bold text-slate-100"></th>
-                    <th className="w-[14%] border-b border-slate-600 px-2 py-2 text-left text-[11px] font-bold text-slate-100">Customer Name</th>
-                    <th className="w-[14%] border-b border-slate-600 px-2 py-2 text-left text-[11px] font-bold text-slate-100">Product Name</th>
-                    <th className="w-[9%] border-b border-slate-600 px-2 py-2 text-left text-[11px] font-bold text-slate-100">License No</th>
-                    <th className="w-[15%] border-b border-slate-600 px-2 py-2 text-left text-[11px] font-bold text-slate-100">Description</th>
-                    <th className="w-[11%] border-b border-slate-600 px-2 py-2 text-left text-[11px] font-bold text-slate-100">Incoming No</th>
-                    <th className="w-[12%] border-b border-slate-600 px-2 py-2 text-left text-[11px] font-bold text-slate-100">Start Date &amp; Time</th>
-                    <th className="w-[12%] border-b border-slate-600 px-2 py-2 text-left text-[11px] font-bold text-slate-100">End Date &amp; Time</th>
-                    <th className="w-[9%] border-b border-slate-600 px-2 py-2 text-left text-[11px] font-bold text-slate-100">Duration</th>
+                <thead className="sticky top-0 z-40 bg-slate-950">
+                  <tr className="bg-gradient-to-r from-slate-950 via-slate-900 to-slate-800 shadow-[inset_0_-1px_0_rgba(255,255,255,0.12)]">
+                    <th className="w-[4%] border-b border-slate-700 px-2 py-3 text-center text-[11px] font-bold text-slate-100"></th>
+                    <th className="w-[14%] border-b border-slate-700 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wide text-slate-200">Customer Name</th>
+                    <th className="w-[14%] border-b border-slate-700 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wide text-slate-200">Product Name</th>
+                    <th className="w-[9%] border-b border-slate-700 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wide text-slate-200">License No</th>
+                    <th className="w-[15%] border-b border-slate-700 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wide text-slate-200">Description</th>
+                    <th className="w-[11%] border-b border-slate-700 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wide text-slate-200">Incoming No</th>
+                    <th className="w-[12%] border-b border-slate-700 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wide text-slate-200">Start Date &amp; Time</th>
+                    <th className="w-[12%] border-b border-slate-700 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wide text-slate-200">End Date &amp; Time</th>
+                    <th className="w-[9%] border-b border-slate-700 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wide text-slate-200">Duration</th>
                   </tr>
                 </thead>
                 <tbody className="divide-gray-200">
@@ -1239,9 +1152,9 @@ console.log(selectedBranch)
                           return (
                             <Fragment key={rowKey}>
                               <tr className={`transition-colors ${getCallTone(reg)}`}>
-                                <td className="border-b border-slate-300 px-1 py-1 text-center align-middle">
-                                  <button type="button" onClick={() => setExpandedCallRows((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }))} className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-slate-400 bg-white/90 text-[9px] font-bold text-slate-700 shadow-sm transition hover:bg-white">
-                                    <span className={`transition-transform ${expandedCallRows[rowKey] ? "rotate-180" : ""}`}>▼</span>
+                                <td className="border-b border-slate-200 px-2 py-2 text-center align-middle">
+                                  <button type="button" onClick={() => setExpandedCallRows((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-200" aria-label="Toggle call details">
+                                    <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expandedCallRows[rowKey] ? "rotate-180" : ""}`} />
                                   </button>
                                 </td>
                                 <td className="break-words border-b border-slate-300 px-2 py-1 align-top text-slate-900">{call?.customerid?.customerName || "N/A"}</td>
@@ -1253,9 +1166,9 @@ console.log(selectedBranch)
                                 <td className="whitespace-nowrap border-b border-slate-300 px-2 py-1 align-top text-slate-800">{formatCallDateTime(reg?.timedata?.endTime)}</td>
                                 <td className="whitespace-nowrap border-b border-slate-300 px-2 py-1 align-top font-medium text-slate-800">{formatCallDuration(reg?.timedata?.startTime, reg?.timedata?.endTime)}</td>
                               </tr>
-                              {expandedCallRows[rowKey] && <tr className="bg-slate-200 text-left">
-                                <td colSpan={9} className="border-b border-slate-300 px-3 py-2">
-                                  <div className="grid gap-2 text-xs text-slate-600 sm:grid-cols-3">
+                              {expandedCallRows[rowKey] && <tr className="bg-slate-50 text-left">
+                                <td colSpan={9} className="border-b border-slate-200 px-5 py-4">
+                                  <div className="grid gap-4 text-xs text-slate-600 sm:grid-cols-3">
                                     <div className="min-w-0"><span className="block text-[9px] font-bold uppercase tracking-wide text-slate-500">Description</span><span className="block truncate text-slate-800" title={reg?.formdata?.description || "N/A"}>{reg?.formdata?.description || "N/A"}</span></div>
                                     <div><span className="block text-[9px] font-bold uppercase tracking-wide text-slate-500">Status</span><span className="font-medium capitalize text-slate-800">{reg?.formdata?.status || "Pending"}</span></div>
                                     <div className="min-w-0"><span className="block text-[9px] font-bold uppercase tracking-wide text-slate-500">Solution</span><span className="block truncate text-slate-800" title={reg?.formdata?.solution || "N/A"}>{reg?.formdata?.solution || "N/A"}</span></div>
@@ -1268,8 +1181,8 @@ console.log(selectedBranch)
                       )
                     ) : (
                       <tr>
-                        <td colSpan={9}>
-                          {loading ? "Loading..." : "No calls"}
+                        <td colSpan={9} className="p-10 text-center text-sm text-slate-500">
+                          {staffDetailsLoading ? "" : "No calls found for this staff member in the selected period."}
                         </td>
                       </tr>
                     )
@@ -1279,9 +1192,9 @@ console.log(selectedBranch)
                       return (
                         <Fragment key={rowKey}>
                           <tr className={`transition-colors ${getCallTone(call)}`}>
-                            <td className="border-b border-slate-300 px-1 py-1 text-center align-middle">
-                              <button type="button" onClick={() => setExpandedCallRows((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }))} className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-slate-400 bg-white/90 text-[9px] font-bold text-slate-700 shadow-sm transition hover:bg-white">
-                                <span className={`transition-transform ${expandedCallRows[rowKey] ? "rotate-180" : ""}`}>▼</span>
+                            <td className="border-b border-slate-200 px-2 py-2 text-center align-middle">
+                              <button type="button" onClick={() => setExpandedCallRows((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-200" aria-label="Toggle call details">
+                                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expandedCallRows[rowKey] ? "rotate-180" : ""}`} />
                               </button>
                             </td>
                             <td className="break-words border-b border-slate-300 px-2 py-1 align-top text-slate-900">{customerCalls?.customerName || "N/A"}</td>
@@ -1293,9 +1206,9 @@ console.log(selectedBranch)
                             <td className="whitespace-nowrap border-b border-slate-300 px-2 py-1 align-top text-slate-800">{formatCallDateTime(call?.timedata?.endTime)}</td>
                             <td className="whitespace-nowrap border-b border-slate-300 px-2 py-1 align-top font-medium text-slate-800">{formatCallDuration(call?.timedata?.startTime, call?.timedata?.endTime)}</td>
                           </tr>
-                          {expandedCallRows[rowKey] && <tr className="bg-slate-200 text-left">
-                            <td colSpan={9} className="border-b border-slate-300 px-3 py-2">
-                              <div className="grid gap-2 text-xs text-slate-600 sm:grid-cols-3">
+                          {expandedCallRows[rowKey] && <tr className="bg-slate-50 text-left">
+                            <td colSpan={9} className="border-b border-slate-200 px-5 py-4">
+                              <div className="grid gap-4 text-xs text-slate-600 sm:grid-cols-3">
                                 <div className="min-w-0"><span className="block text-[9px] font-bold uppercase tracking-wide text-slate-500">Description</span><span className="block truncate text-slate-800" title={call?.formdata?.description || "N/A"}>{call?.formdata?.description || "N/A"}</span></div>
                                 <div><span className="block text-[9px] font-bold uppercase tracking-wide text-slate-500">Status</span><span className="font-medium capitalize text-slate-800">{call?.formdata?.status || "Pending"}</span></div>
                                 <div className="min-w-0"><span className="block text-[9px] font-bold uppercase tracking-wide text-slate-500">Solution</span><span className="block truncate text-slate-800" title={call?.formdata?.solution || "N/A"}>{call?.formdata?.solution || "N/A"}</span></div>

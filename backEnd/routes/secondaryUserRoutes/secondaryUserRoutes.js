@@ -16,6 +16,8 @@ import {
   UpdateCallnotes,
   DeleteCallnotes,
   GetselectedDateCalls,
+  GetSummaryCustomerCalls,
+  GetSummaryCustomerCallDetails,
   GetallPartners,
   GetPartnerCustomers,
   UpdatePartners,
@@ -74,6 +76,8 @@ router.get(
 router.get("/checkexistsamecallnote", authMiddleware, existsameCallnote)
 router.get("/getcallregistrationlist", authMiddleware, Getallcallregistrationlist)
 router.get("/getselectedDateCalls", authMiddleware, GetselectedDateCalls)
+router.get("/getSummaryCustomerCalls", authMiddleware, GetSummaryCustomerCalls)
+router.get("/getSummaryCustomerCalls/:customerId", authMiddleware, GetSummaryCustomerCallDetails)
 router.delete("/deleteCustomer", authMiddleware, DeleteCustomer)
 router.post("/partnerRegistration", authMiddleware, PartnerRegistration)
 router.post("/servicesRegistration", authMiddleware, ServicesRegistration)

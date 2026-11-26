@@ -180,6 +180,7 @@ const LeadFollowUp = () => {
   const [showFullEmail, setShowFullEmail] = useState(false)
   const [selectedLead, setselectedLead] = useState([])
   const dropdownRef = useRef(null)
+  const statusDropdownRef = useRef(null)
   const [taskList, settaskList] = useState([])
   const [tableData, setTableData] = useState([])
 
@@ -1626,16 +1627,33 @@ const LeadFollowUp = () => {
     }
   }, [usersData, selectedCompanyBranch, partners])
 
-  // close filter dropdown on outside click
+  // Close open controls when the user clicks/taps elsewhere or presses Escape.
   useEffect(() => {
-    const handleClickOutside = (event) => {
+    const closeOpenControls = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setfilterOpen(false)
       }
+
+      if (
+        statusDropdownRef.current &&
+        !statusDropdownRef.current.contains(event.target)
+      ) {
+        setIsdropdownOpen(false)
+      }
     }
-    document.addEventListener("mousedown", handleClickOutside)
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") {
+        setfilterOpen(false)
+        setIsdropdownOpen(false)
+      }
+    }
+
+    document.addEventListener("pointerdown", closeOpenControls)
+    document.addEventListener("keydown", handleEscape)
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside)
+      document.removeEventListener("pointerdown", closeOpenControls)
+      document.removeEventListener("keydown", handleEscape)
     }
   }, [])
   // debounced search
@@ -3247,11 +3265,16 @@ console.log("hhh")
                       view={!!safeState.staffId || !!safeState?.viewdate}
                       compact
                       inlineOnMobile
+                      closeOnMouseLeave
                     />
                   </div>
                 )}
                 {!safeState?.staffId && (
-                  <div className="relative flex justify-end " ref={dropdownRef}>
+                  <div
+                    className="relative flex justify-end "
+                    ref={dropdownRef}
+                    onMouseLeave={() => setfilterOpen(false)}
+                  >
                     <button
                       type="button"
                       onClick={() => setfilterOpen(!filterOpen)}
@@ -3553,7 +3576,11 @@ console.log("hhh")
                       <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">
                         Status
                       </label>
-                      <div className="relative">
+                      <div
+                        className="relative"
+                        ref={statusDropdownRef}
+                        onMouseLeave={() => setIsdropdownOpen(false)}
+                      >
                         {(() => {
                           const statusOptions = [
                             {

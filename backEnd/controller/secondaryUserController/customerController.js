@@ -906,7 +906,7 @@ export const UpdateServices = async (req, res) => {
 }
 export const GetselectedDateCalls = async (req, res) => {
   try {
-    const { startDate, endDate } = req.query
+    const { startDate, endDate, branchName } = req.query
     const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1)
     const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 50, 1), 100)
     const skip = (page - 1) * limit
@@ -1140,7 +1140,8 @@ export const GetselectedDateCalls = async (req, res) => {
     const summaryRangePipeline = [
       {
         $match: {
-          "callregistration.timedata.startTime": { $gte: start, $lte: end }
+          "callregistration.timedata.startTime": { $gte: start, $lte: end },
+          ...(branchName ? { "callregistration.branchName": branchName } : {})
         }
       },
       {
@@ -1154,7 +1155,10 @@ export const GetselectedDateCalls = async (req, res) => {
                 $and: [
                   { $ne: ["$$call.timedata.startTime", null] },
                   { $gte: ["$$call.timedata.startTime", start] },
-                  { $lte: ["$$call.timedata.startTime", end] }
+                  { $lte: ["$$call.timedata.startTime", end] },
+                  ...(branchName
+                    ? [{ $in: [branchName, { $ifNull: ["$$call.branchName", []] }] }]
+                    : [])
                 ]
               }
             }
@@ -2460,6 +2464,181 @@ export const GetallproductmissingCustomer = async (req, res) => {
     return res.status(500).json({ message: "Internal server error" })
   }
 }
+export const GetSummaryCustomerCalls = async (req, res) => {
+  try {
+    const { startDate, endDate, branchName } = req.query
+    const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1)
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 50, 1), 100)
+    const start = new Date(startDate)
+    const end = new Date(endDate)
+    start.setHours(0, 0, 0, 0)
+    end.setHours(23, 59, 59, 999)
+
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+      return res.status(400).json({ message: "A valid start and end date are required" })
+    }
+
+    const todayStart = new Date()
+    todayStart.setHours(0, 0, 0, 0)
+    const todayEnd = new Date(todayStart)
+    todayEnd.setHours(23, 59, 59, 999)
+    const callMatch = {
+      "callregistration.timedata.startTime": { $gte: start, $lte: end },
+      ...(branchName ? { "callregistration.branchName": branchName } : {})
+    }
+
+    const rows = await CallRegistration.aggregate([
+      { $match: callMatch },
+      { $unwind: "$callregistration" },
+      {
+        $match: {
+          "callregistration.timedata.startTime": { $gte: start, $lte: end },
+          ...(branchName ? { "callregistration.branchName": branchName } : {})
+        }
+      },
+      {
+        $group: {
+          _id: "$customerid",
+          customerName: { $first: "$customerName" },
+          totalCalls: { $sum: 1 },
+          solvedCalls: {
+            $sum: { $cond: [{ $eq: ["$callregistration.formdata.status", "solved"] }, 1, 0] }
+          },
+          todaysCalls: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $gte: ["$callregistration.timedata.startTime", todayStart] },
+                    { $lte: ["$callregistration.timedata.startTime", todayEnd] }
+                  ]
+                },
+                1,
+                0
+              ]
+            }
+          },
+          totalDurationSeconds: {
+            $sum: {
+              $max: [
+                0,
+                {
+                  $floor: {
+                    $divide: [
+                      { $subtract: ["$callregistration.timedata.endTime", "$callregistration.timedata.startTime"] },
+                      1000
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          mobileNumbers: { $addToSet: "$callregistration.formdata.incomingNumber" },
+          serialNumbers: { $addToSet: "$callregistration.license" },
+          branchGroups: { $addToSet: "$callregistration.branchName" }
+        }
+      },
+      { $sort: { customerName: 1, _id: 1 } },
+      { $skip: (page - 1) * limit },
+      { $limit: limit + 1 },
+      {
+        $project: {
+          _id: 0,
+          customerId: "$_id",
+          customerName: 1,
+          totalCalls: 1,
+          solvedCalls: 1,
+          pendingCalls: { $subtract: ["$totalCalls", "$solvedCalls"] },
+          todaysCalls: 1,
+          totalDurationSeconds: 1,
+          mobileNumbers: {
+            $slice: [
+              { $filter: { input: "$mobileNumbers", as: "number", cond: { $ne: ["$$number", null] } } },
+              3
+            ]
+          },
+          serialNumbers: {
+            $filter: { input: "$serialNumbers", as: "serial", cond: { $ne: ["$$serial", null] } }
+          },
+          branchNames: {
+            $reduce: {
+              input: "$branchGroups",
+              initialValue: [],
+              in: { $setUnion: ["$$value", { $ifNull: ["$$this", []] }] }
+            }
+          }
+        }
+      }
+    ]).allowDiskUse(true)
+
+    const hasMore = rows.length > limit
+    return res.status(200).json({
+      message: "customer summaries found",
+      data: hasMore ? rows.slice(0, limit) : rows,
+      pagination: { page, limit, hasMore }
+    })
+  } catch (error) {
+    console.log("summary customer calls error:", error)
+    return res.status(500).json({ message: "Internal server error" })
+  }
+}
+
+export const GetSummaryCustomerCallDetails = async (req, res) => {
+  try {
+    const { customerId } = req.params
+    const { startDate, endDate, branchName } = req.query
+    if (!mongoose.isValidObjectId(customerId)) {
+      return res.status(400).json({ message: "A valid customer id is required" })
+    }
+
+    const start = new Date(startDate)
+    const end = new Date(endDate)
+    start.setHours(0, 0, 0, 0)
+    end.setHours(23, 59, 59, 999)
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+      return res.status(400).json({ message: "A valid start and end date are required" })
+    }
+
+    const [customer] = await CallRegistration.aggregate([
+      { $match: { customerid: new mongoose.Types.ObjectId(customerId) } },
+      { $unwind: "$callregistration" },
+      {
+        $match: {
+          "callregistration.timedata.startTime": { $gte: start, $lte: end },
+          ...(branchName ? { "callregistration.branchName": branchName } : {})
+        }
+      },
+      {
+        $lookup: {
+          from: "products",
+          localField: "callregistration.product",
+          foreignField: "_id",
+          as: "productdetails"
+        }
+      },
+      {
+        $set: {
+          "callregistration.productdetails": {
+            productName: { $arrayElemAt: ["$productdetails.productName", 0] }
+          }
+        }
+      },
+      {
+        $group: {
+          _id: "$customerid",
+          customerName: { $first: "$customerName" },
+          callregistration: { $push: "$callregistration" }
+        }
+      }
+    ]).allowDiskUse(true)
+
+    return res.status(200).json({ data: customer || null })
+  } catch (error) {
+    console.log("summary customer detail error:", error)
+    return res.status(500).json({ message: "Internal server error" })
+  }
+}
+
 export const GetAllCustomer = async (req, res) => {
   try {
     const { branchSelected } = req.query
