@@ -136,7 +136,7 @@ test("report imports Excel rows and allocates the union of numeric range and che
   assert.equal(call.followUpDate.toISOString(), draft.followUpDate)
   assert.equal(call.primeAttention, true)
   assert.equal(call.remarks, draft.remarks)
-  await CustomerCall.create({ customerId: call.customerId, staffId: new mongoose.Types.ObjectId(), outcome: draft.outcome })
+  await CustomerCall.create({ customerId: new mongoose.Types.ObjectId(), staffId: new mongoose.Types.ObjectId(), outcome: draft.outcome })
   const callsResponse = await fetch(`${base}/assigned/calls?outcome=Convert%20to%20Lead`, { headers: staffHeaders })
   assert.equal(callsResponse.status, 200)
   const history = await callsResponse.json()
@@ -156,6 +156,60 @@ test("report imports Excel rows and allocates the union of numeric range and che
   assert.equal(summary.totals.outcomes[draft.outcome], 1)
   assert.equal(summary.staff.find(member => member._id === String(staffId)).total, 2)
   assert.equal(summary.staff.find(member => member._id === String(idleStaffId)).total, 0)
+  const updatedCustomerId = report.data[1]._id
+  assert.equal((await logCall(updatedCustomerId, { ...draft, outcome: "Interested" })).status, 201)
+  assert.equal((await logCall(updatedCustomerId, { ...draft, outcome: "Not Interested" })).status, 201)
+  await AssignCustomer.create({ _id: new mongoose.Types.ObjectId(), staffId, assignedBy: staffId })
+  const updatedReport = await (await fetch(`${base}/assigned`, { headers: staffHeaders })).json()
+  assert.equal(updatedReport.total, 4)
+  assert.deepEqual(updatedReport.outcomeCounts, { "Wrong Number": 1, "Not Interested": 1 })
+  const filteredReport = await (await fetch(`${base}/assigned?outcome=Not%20Interested`, { headers: staffHeaders })).json()
+  assert.equal(filteredReport.total, 1)
+  assert.deepEqual(filteredReport.data.map(row => row._id), [updatedCustomerId])
+  const detailsUrl = `${summaryUrl}/details?outcome=Not%20Interested`
+  const transferUrl = `${summaryUrl}/reassign`
+  assert.equal((await fetch(detailsUrl, { headers: staffHeaders })).status, 403)
+  const detailsResponse = await fetch(detailsUrl, { headers })
+  assert.equal(detailsResponse.status, 200)
+  const details = (await detailsResponse.json()).data
+  assert.equal(details.length, 1)
+  const [detail] = details
+  assert.equal(detail.remarks, draft.remarks)
+  assert.ok(detail.createdAt)
+  assert.equal(detail.staffId, String(staffId))
+  assert.equal(detail.assignment.staffId, String(staffId))
+  const transfer = requestHeaders => fetch(transferUrl, {
+    method: "PATCH", headers: requestHeaders, body: JSON.stringify({
+      fromStaffId: staffId, toStaffId: idleStaffId, outcome: "Not Interested",
+    }),
+  })
+  assert.equal((await transfer(staffHeaders)).status, 403)
+  const moved = await transfer(headers)
+  assert.equal(moved.status, 200)
+  assert.equal((await moved.json()).reassigned, 1)
+  assert.equal((await (await transfer(headers)).json()).reassigned, 0)
+  const assignment = await AssignCustomer.findById(updatedCustomerId).lean()
+  assert.equal(String(assignment.staffId), String(idleStaffId))
+  assert.equal(assignment.transfers, undefined)
+  const afterTransfer = await (await fetch(summaryUrl, { headers })).json()
+  const source = afterTransfer.staff.find(member => member._id === String(staffId))
+  const destination = afterTransfer.staff.find(member => member._id === String(idleStaffId))
+  assert.equal(source.outcomes["Not Interested"], undefined)
+  assert.equal(source.outcomes.Interested, 1)
+  assert.equal(destination.outcomes["Not Interested"], 1)
+  assert.equal((await fetch(`${base}/assigned`, { headers: staffHeaders }).then(res => res.json())).total, 3)
+  const historyUrl = `${base}/assigned/calls?outcome=Not%20Interested`
+  assert.deepEqual((await fetch(historyUrl, { headers: staffHeaders }).then(res => res.json())).data, [])
+  assert.equal((await logCall(updatedCustomerId, draft)).status, 404)
+  const recipientHeaders = { Authorization: `Bearer ${jwt.sign({ userId: String(idleStaffId) }, process.env.JWT_SECRET_KEY)}` }
+  const received = await fetch(`${base}/assigned?outcome=Not%20Interested`, { headers: recipientHeaders }).then(res => res.json())
+  assert.equal(received.total, 1)
+  assert.equal(received.data[0]._id, updatedCustomerId)
+  assert.equal(received.data[0].latestCall.remarks, draft.remarks)
+  assert.equal(received.data[0].latestCall.followUpDate, draft.followUpDate)
+  const receivedHistory = await fetch(historyUrl, { headers: recipientHeaders }).then(res => res.json())
+  assert.equal(receivedHistory.data[0]._id, detail._id)
+  assert.equal(String((await CustomerCall.findById(detail._id).lean()).staffId), String(idleStaffId))
 })
 
 test("Tally push accepts the new customer fields without a serial or mobile", async () => {

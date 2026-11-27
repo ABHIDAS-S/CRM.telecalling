@@ -21,7 +21,7 @@ const avatarTones = [
 ]
 
 export default function AssignedCustomers() {
-  const [report, setReport] = useState({ data: [], total: 0, outcomes: [], nextCursor: null })
+  const [report, setReport] = useState({ data: [], total: 0, outcomeCounts: {}, outcomes: [], nextCursor: null })
   const [cursors, setCursors] = useState([null])
   const [selected, setSelected] = useState(null)
   const [draft, setDraft] = useState(emptyCall)
@@ -40,20 +40,33 @@ export default function AssignedCustomers() {
   const cursor = cursors.at(-1)
 
   useEffect(() => {
+    function refreshOnFocus() {
+      setHistoryRefresh(value => value + 1)
+    }
+    window.addEventListener("focus", refreshOnFocus)
+    return () => window.removeEventListener("focus", refreshOnFocus)
+  }, [])
+
+  useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
     setLoadError("")
-    api.get(endpoint, { params: { after: cursor || undefined }, signal: controller.signal })
+    api.get(endpoint, {
+      params: { after: cursor || undefined, outcome: historyOutcome || undefined },
+      signal: controller.signal,
+    })
       .then(({ data }) => {
-        if (!Array.isArray(data?.data) || !Array.isArray(data.outcomes)) throw new Error("Invalid report response.")
+        if (!Array.isArray(data?.data) || !Array.isArray(data.outcomes) || !data.outcomeCounts) throw new Error("Invalid report response.")
+        if (controller.signal.aborted) return
         setReport(data)
+        setSelected(current => current ? data.data.find(customer => customer._id === current._id) ?? null : null)
       })
       .catch(error => {
         if (!controller.signal.aborted) setLoadError(error.response?.data?.message || "Unable to load your assigned customers.")
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [cursor])
+  }, [cursor, historyOutcome, historyRefresh])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -97,6 +110,7 @@ export default function AssignedCustomers() {
       })
       if (!data?.id) throw new Error("Call save was not confirmed.")
       setNotice(`Call saved for ${selected.Contactperson || selected.Customer}.`)
+      setCursors([null])
       setHistoryCursors([null])
       setHistoryRefresh(value => value + 1)
       setDraft(emptyCall)
@@ -114,14 +128,15 @@ export default function AssignedCustomers() {
       {notice && <p role="status" className="mb-4 text-emerald-700">{notice}</p>}
       <div className="mb-4 grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-label="Call outcomes">
         {outcomeTiles.map(([outcome, tone]) => (
-          <button key={outcome} type="button" aria-pressed={historyOutcome === outcome}
+          <button key={outcome} type="button" disabled={saving} aria-pressed={historyOutcome === outcome}
             onClick={() => {
               setHistoryOutcome(current => current === outcome ? "" : outcome)
               setHistoryCursors([null])
+              changePage([null])
             }}
             className={`flex min-h-16 min-w-0 flex-col justify-between gap-1 rounded-xl border px-3 py-2.5 text-left shadow-sm hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 ${tone} ${historyOutcome === outcome ? "ring-2 ring-indigo-600" : ""}`}>
             <span className="block text-xs font-semibold">{outcome}</span>
-            <span className="text-xl font-bold tabular-nums">{history.counts[outcome] ?? (historyLoading || historyError ? "—" : 0)}</span>
+            <span className="text-xl font-bold tabular-nums">{loadError ? "—" : report.outcomeCounts[outcome] ?? (loading ? "—" : 0)}</span>
           </button>
         ))}
       </div>
@@ -130,14 +145,14 @@ export default function AssignedCustomers() {
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <h2 className="flex items-center justify-between gap-2 bg-indigo-950 px-4 py-3 text-sm font-semibold text-white">
             My Calling List
-            {!loadError && (!loading || report.total > 0) && <span className="rounded-full bg-indigo-700 px-2.5 py-0.5 text-xs tabular-nums">{report.total.toLocaleString()}</span>}
+            {!loadError && !loading && <span className="rounded-full bg-indigo-700 px-2.5 py-0.5 text-xs tabular-nums">{report.total.toLocaleString()}</span>}
           </h2>
           {loadError ? <p role="alert" className="p-4 text-red-700">{loadError}</p>
             : loading ? <p role="status" className="p-4">Loading customers…</p>
-            : !report.data.length ? <p className="p-4 text-slate-600">No customers on this page.</p>
+            : !report.data.length ? <p className="p-4 text-slate-600">{historyOutcome ? "No assigned customers with this outcome." : "No customers on this page."}</p>
             : <ul className="max-h-[60vh] space-y-1 overflow-y-auto p-2">
               {report.data.map((customer, index) => (
-                <li key={customer._id} className={`flex items-center justify-between gap-2 rounded-lg border-l-2 px-2.5 py-2 transition-colors ${!historyOutcome && selected?._id === customer._id ? "border-indigo-600 bg-indigo-50" : "border-transparent bg-white hover:bg-slate-50"}`}>
+                <li key={customer._id} className={`flex items-center justify-between gap-2 rounded-lg border-l-2 px-2.5 py-2 transition-colors ${selected?._id === customer._id ? "border-indigo-600 bg-indigo-50" : "border-transparent bg-white hover:bg-slate-50"}`}>
                   <div className="flex min-w-0 items-center gap-3">
                     <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${avatarTones[index % avatarTones.length]}`}>
                       <FiUser aria-hidden="true" />
@@ -147,7 +162,7 @@ export default function AssignedCustomers() {
                       <p className="text-xs text-slate-600">{[customer.Company || (customer.Contactperson && customer.Customer), customer.Mobilenumber || customer.ContactNumber].filter(Boolean).join(" · ")}</p>
                     </div>
                   </div>
-                  <button type="button" disabled={saving} aria-pressed={!historyOutcome && selected?._id === customer._id} aria-label={`Call ${customer.Contactperson || customer.Customer}`} onClick={() => { setHistoryOutcome(""); setHistoryCursors([null]); if (selected?._id !== customer._id) openCall(customer) }} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-800 transition-colors hover:bg-teal-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 disabled:opacity-50">
+                  <button type="button" disabled={saving} aria-pressed={selected?._id === customer._id} aria-label={`Call ${customer.Contactperson || customer.Customer}`} onClick={() => { if (selected?._id !== customer._id) openCall(customer) }} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-800 transition-colors hover:bg-teal-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 disabled:opacity-50">
                     <FiPhone aria-hidden="true" />
                   </button>
                 </li>
@@ -160,8 +175,8 @@ export default function AssignedCustomers() {
           </div>}
         </section>
 
-        {historyOutcome ? <section className="order-first min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm md:order-none">
-          <h2 className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold">{historyOutcome}</h2>
+        {historyOutcome && !selected ? <section className="order-first min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm md:order-none">
+          <h2 className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold">{historyOutcome} Call History</h2>
           {historyLoading ? <p role="status" className="p-4 text-sm">Loading calls…</p> : !historyError && (
             history.data.length ? <div className="max-h-[55vh] overflow-auto">
               <table className="w-full min-w-[440px] text-left text-sm">
@@ -169,12 +184,14 @@ export default function AssignedCustomers() {
                   <th scope="col" className="px-4 py-2">Customer name</th>
                   <th scope="col" className="px-4 py-2">Status</th>
                   <th scope="col" className="px-4 py-2">Follow-up date</th>
+                  <th scope="col" className="px-4 py-2">Remarks</th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {history.data.map(call => <tr key={call._id}>
                     <td className="px-4 py-2 font-medium">{call.customerName}</td>
                     <td className="px-4 py-2">{call.outcome}</td>
                     <td className="px-4 py-2">{call.followUpDate ? new Date(call.followUpDate).toLocaleString() : "—"}</td>
+                    <td className="whitespace-pre-wrap break-words px-4 py-2">{call.remarks || "—"}</td>
                   </tr>)}
                 </tbody>
               </table>
@@ -201,6 +218,11 @@ export default function AssignedCustomers() {
               {(selected.location || selected.Address || selected.address2 || selected.address3) && <span className="inline-flex min-w-0 items-center gap-1.5 break-words rounded-md bg-sky-100 px-2.5 py-1.5 font-medium text-sky-900"><FiMapPin aria-hidden="true" className="shrink-0" />{[selected.Address, selected.address2, selected.address3, selected.location].filter(Boolean).join(", ")}</span>}
             </div>
           </header>
+          {selected.latestCall && <div className="space-y-1 border-b border-slate-200 bg-slate-50 px-5 py-3 text-sm">
+            <p className="font-semibold">Latest outcome · {selected.latestCall.outcome}</p>
+            {selected.latestCall.followUpDate && <p>Follow-up · {new Date(selected.latestCall.followUpDate).toLocaleString()}</p>}
+            {selected.latestCall.remarks && <p className="whitespace-pre-wrap break-words">{selected.latestCall.remarks}</p>}
+          </div>}
           <form onSubmit={saveCall} className="p-5">
             <fieldset disabled={saving} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">

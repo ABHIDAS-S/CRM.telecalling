@@ -24,20 +24,52 @@ router.use(authMiddleware, async (req, res, next) => {
 })
 
 router.get("/", async (req, res) => {
-  const after = req.query.after
+  const { after, outcome } = req.query
   if (after !== undefined && !isId(after)) return res.status(400).json({ message: "Invalid customer cursor." })
+  if (outcome !== undefined && !callOutcomes.includes(outcome)) {
+    return res.status(400).json({ message: "Invalid customer outcome." })
+  }
   try {
-    const scope = { staffId: req.owner.userId }
-    const filter = after ? { ...scope, _id: { $gt: after } } : scope
-    const [total, assignments] = await Promise.all([
-      AssignCustomer.countDocuments(scope),
-      AssignCustomer.find(filter).select("_id").sort({ _id: 1 }).limit(pageSize + 1).lean(),
+    const staffId = new mongoose.Types.ObjectId(req.owner.userId)
+    const [{ page, counts }] = await AssignCustomer.aggregate([
+      { $match: { staffId } },
+      { $lookup: {
+        from: Customer.collection.name, localField: "_id", foreignField: "_id",
+        pipeline: [
+          { $match: { sourceCompanyId: TALLY_COMPANY } },
+          { $project: Object.fromEntries([...customerFields.split(" "), "name"].map(field => [field, 1])) },
+        ],
+        as: "customer",
+      } },
+      { $unwind: "$customer" },
+      { $lookup: {
+        from: CustomerCall.collection.name, localField: "_id", foreignField: "customerId",
+        pipeline: [
+          { $sort: { _id: -1 } },
+          { $limit: 1 },
+          { $project: { outcome: 1, remarks: 1, followUpDate: 1 } },
+        ],
+        as: "latestCall",
+      } },
+      { $set: { outcome: { $first: "$latestCall.outcome" } } },
+      { $facet: {
+        counts: [{ $group: { _id: "$outcome", count: { $sum: 1 } } }],
+        page: [
+          { $match: {
+            ...(outcome ? { outcome } : {}),
+            ...(after ? { _id: { $gt: new mongoose.Types.ObjectId(after) } } : {}),
+          } },
+          { $sort: { _id: 1 } },
+          { $limit: pageSize + 1 },
+          { $replaceWith: { $mergeObjects: ["$customer", { latestCall: { $first: "$latestCall" } }] } },
+        ],
+      } },
     ])
-    const page = assignments.slice(0, pageSize)
-    const customers = await Customer.find({ _id: { $in: page.map(row => row._id) }, sourceCompanyId: TALLY_COMPANY })
-      .select(customerFields).select({ name: 1 }).sort({ _id: 1 }).lean()
+    const customers = page.slice(0, pageSize)
     for (const customer of customers) customer.Customer = customer.name || customer.Customer
-    res.json({ data: customers, total, outcomes: callOutcomes, nextCursor: assignments.length > pageSize ? page.at(-1)._id : null })
+    const outcomeCounts = Object.fromEntries(counts.filter(row => row._id).map(row => [row._id, row.count]))
+    const total = outcome ? (outcomeCounts[outcome] ?? 0) : counts.reduce((sum, row) => sum + row.count, 0)
+    res.json({ data: customers, total, outcomeCounts, outcomes: callOutcomes, nextCursor: page.length > pageSize ? customers.at(-1)._id : null })
   } catch {
     res.status(503).json({ message: "Unable to load your assigned customers." })
   }
@@ -51,20 +83,41 @@ router.get("/calls", async (req, res) => {
   }
   try {
     const staffId = new mongoose.Types.ObjectId(req.owner.userId)
-    const [counts, calls] = await Promise.all([
-      CustomerCall.aggregate([{ $match: { staffId } }, { $group: { _id: "$outcome", count: { $sum: 1 } } }]),
-      outcome ? CustomerCall.find({ staffId, outcome, ...(before ? { _id: { $lt: before } } : {}) })
-        .select("customerId outcome followUpDate")
-        .sort({ _id: -1 }).limit(pageSize + 1).lean() : [],
+    const [{ counts, calls }] = await AssignCustomer.aggregate([
+      { $match: { staffId } },
+      { $lookup: {
+        from: Customer.collection.name, localField: "_id", foreignField: "_id",
+        pipeline: [{ $match: { sourceCompanyId: TALLY_COMPANY } }, { $project: { name: 1, Customer: 1, Contactperson: 1 } }],
+        as: "customer",
+      } },
+      { $unwind: "$customer" },
+      { $lookup: {
+        from: CustomerCall.collection.name, localField: "_id", foreignField: "customerId",
+        pipeline: [{ $project: { outcome: 1, followUpDate: 1, remarks: 1 } }],
+        as: "calls",
+      } },
+      { $unwind: "$calls" },
+      { $facet: {
+        counts: [{ $group: { _id: "$calls.outcome", count: { $sum: 1 } } }],
+        calls: [
+          { $match: {
+            "calls.outcome": outcome ?? null,
+            ...(before ? { "calls._id": { $lt: new mongoose.Types.ObjectId(before) } } : {}),
+          } },
+          { $sort: { "calls._id": -1 } },
+          { $limit: pageSize + 1 },
+          { $project: {
+            _id: "$calls._id", customerId: "$_id", outcome: "$calls.outcome",
+            followUpDate: "$calls.followUpDate", remarks: "$calls.remarks",
+            customerName: { $ifNull: ["$customer.name", "$customer.Customer", "$customer.Contactperson", "Customer unavailable"] },
+          } },
+        ],
+      } },
     ])
     const page = calls.slice(0, pageSize)
-    const customers = await Customer.find({
-      _id: { $in: page.map(call => call.customerId) }, sourceCompanyId: TALLY_COMPANY,
-    }).select("name Customer Contactperson").lean()
-    const names = new Map(customers.map(customer => [String(customer._id), customer.name || customer.Customer || customer.Contactperson]))
     res.json({
       counts: Object.fromEntries(counts.map(row => [row._id, row.count])),
-      data: page.map(call => ({ ...call, customerName: names.get(String(call.customerId)) || "Customer unavailable" })),
+      data: page,
       nextCursor: calls.length > pageSize ? page.at(-1)._id : null,
     })
   } catch {
