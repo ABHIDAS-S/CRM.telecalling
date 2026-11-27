@@ -1,0 +1,215 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Length 5553 >>
+stream
+BT /F2 23 Tf 0.059 0.090 0.165 rg 1 0 0 1 52 790 Tm (Retail Billing Application) Tj ET
+BT /F1 10.5 Tf 0.278 0.333 0.412 rg 1 0 0 1 52 762 Tm (V1 study guide based on the shared Notion technical reference) Tj ET
+0.937 0.965 1.000 rg 52 647 158 87 re f
+0.749 0.859 0.996 RG 0.5 w 52 647 158 87 re S
+BT /F2 9.5 Tf 0.059 0.231 0.388 rg 1 0 0 1 60 721 Tm (Goal) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 60 707 Tm (Build a scalable retail) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 60 695 Tm (billing application for) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 60 683 Tm (retail, textile, grocery,) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 60 671 Tm (electronics, and wholesale) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 60 659 Tm (businesses.) Tj ET
+0.937 0.965 1.000 rg 218 671 145 63 re f
+0.749 0.859 0.996 RG 0.5 w 218 671 145 63 re S
+BT /F2 9.5 Tf 0.059 0.231 0.388 rg 1 0 0 1 226 721 Tm (Stack) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 226 707 Tm (React + Vite, Node.js +) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 226 695 Tm (Express, MongoDB +) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 226 683 Tm (Mongoose.) Tj ET
+0.937 0.965 1.000 rg 371 671 172 63 re f
+0.749 0.859 0.996 RG 0.5 w 371 671 172 63 re S
+BT /F2 9.5 Tf 0.059 0.231 0.388 rg 1 0 0 1 379 721 Tm (V1 approach) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 379 707 Tm (Keep it focused. Delay) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 379 695 Tm (advanced ERP features until) Tj ET
+BT /F1 8.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 379 683 Tm (billing and stock are stable.) Tj ET
+BT /F2 15 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 631 Tm (1. The architecture to understand first) Tj ET
+BT /F1 9.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 52 606 Tm (User login -> Company membership -> Branch access -> Company masters and branch) Tj ET
+BT /F1 9.5 Tf 0.141 0.196 0.267 rg 1 0 0 1 52 592 Tm (transactions.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 575 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 575 Tm (One user can belong to multiple companies. CompanyUser stores the role and) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 561 Tm (assigned branch access for each company.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 546 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 546 Tm (A company has multiple branches. Admins access all branches; regular users work) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 532 Tm (only in assigned branches.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 517 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 517 Tm (Catalog masters are company-wide. Inventory and transactions are always scoped) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 503 Tm (to the selected branch.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 488 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 488 Tm (Every protected API must validate both company context and branch authorization.) Tj ET
+BT /F2 15 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 473 Tm (2. Master-data scope) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 448 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 448 Tm (Company-wide: categories, brands, tax configurations, price levels, item master,) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 434 Tm (parties, and units.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 419 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 419 Tm (Branch-wise: ItemStock, invoice ownership and numbering settings, plus branch) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 405 Tm (availability of payment accounts.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 390 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 390 Tm (Application-wide: users and login identity. CompanyUser links each user to a) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 376 Tm (company and branches.) Tj ET
+BT /F2 15 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 361 Tm (3. Inventory is the most important technical rule) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 336 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 336 Tm (ItemMaster is the shared product catalog. It must not hold current_stock or) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 322 Tm (opening_stock.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 307 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 307 Tm (ItemStock belongs to one company, one branch, and one item. It keeps) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 293 Tm (opening_stock and fast current_stock.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 278 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 278 Tm (ItemLedger records signed stock-in and stock-out history. ItemMonthlyBalance) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 264 Tm (stores monthly totals for reporting.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 249 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 249 Tm (Sales, purchases, edits, corrections, returns, and cancellations must update) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 235 Tm (ItemStock, ItemLedger, and monthly totals in one MongoDB transaction using) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 221 Tm (atomic $inc changes.) Tj ET
+0.796 0.835 0.882 RG 0.5 w 52 38 m 543 38 l S
+BT /F1 8 Tf 0.392 0.455 0.545 rg 1 0 0 1 52 24 Tm (Retail Billing Application - V1 Study Guide) Tj ET
+BT /F1 8 Tf 0.392 0.455 0.545 rg 1 0 0 1 509 24 Tm (Page 1) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 4283 >>
+stream
+BT /F2 15 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 790 Tm (4. Recommended build order) Tj ET
+0.059 0.231 0.388 rg 52 747 491 18 re f
+BT /F2 8.5 Tf 1.000 1.000 1.000 rg 1 0 0 1 57 752 Tm (PHASE) Tj ET
+BT /F2 8.5 Tf 1.000 1.000 1.000 rg 1 0 0 1 95 752 Tm (MODULE) Tj ET
+BT /F2 8.5 Tf 1.000 1.000 1.000 rg 1 0 0 1 247 752 Tm (OUTCOME) Tj ET
+0.973 0.980 0.988 rg 52 697 491 45 re f
+0.796 0.835 0.882 RG 0.5 w 52 697 m 543 697 l S
+BT /F2 9.5 Tf 0.059 0.231 0.388 rg 1 0 0 1 60 728 Tm (1) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 728 Tm (Authentication and) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 716 Tm (company / branch) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 704 Tm (switching) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 728 Tm (Secure login, active user checks, selected) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 716 Tm (company context, and branch authorization) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 704 Tm (middleware.) Tj ET
+0.973 0.980 0.988 rg 52 664 491 33 re f
+0.796 0.835 0.882 RG 0.5 w 52 664 m 543 664 l S
+BT /F2 9.5 Tf 0.059 0.231 0.388 rg 1 0 0 1 60 683 Tm (2) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 683 Tm (Company, branch, and) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 671 Tm (CompanyUser) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 683 Tm (Create Company, Main Branch, admin membership,) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 671 Tm (Cash Account, and Retail price level atomically.) Tj ET
+0.973 0.980 0.988 rg 52 619 491 45 re f
+0.796 0.835 0.882 RG 0.5 w 52 619 m 543 619 l S
+BT /F2 9.5 Tf 0.059 0.231 0.388 rg 1 0 0 1 60 650 Tm (3) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 650 Tm (Masters) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 650 Tm (Category, brand, tax, price level, party,) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 638 Tm (payment account, and item screens with company) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 626 Tm (scoping.) Tj ET
+0.973 0.980 0.988 rg 52 574 491 45 re f
+0.796 0.835 0.882 RG 0.5 w 52 574 m 543 574 l S
+BT /F2 9.5 Tf 0.059 0.231 0.388 rg 1 0 0 1 60 605 Tm (4) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 605 Tm (Opening stock and) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 593 Tm (inventory) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 605 Tm (Create ItemStock records and ledger entries.) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 593 Tm (Decide negative-stock behavior before sales) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 581 Tm (development.) Tj ET
+0.973 0.980 0.988 rg 52 529 491 45 re f
+0.796 0.835 0.882 RG 0.5 w 52 529 m 543 529 l S
+BT /F2 9.5 Tf 0.059 0.231 0.388 rg 1 0 0 1 60 560 Tm (5) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 560 Tm (Sales billing) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 560 Tm (Invoice header and lines, price levels, tax) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 548 Tm (calculation, stock deduction, payment recording,) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 536 Tm (and invoice snapshots.) Tj ET
+0.973 0.980 0.988 rg 52 484 491 45 re f
+0.796 0.835 0.882 RG 0.5 w 52 484 m 543 484 l S
+BT /F2 9.5 Tf 0.059 0.231 0.388 rg 1 0 0 1 60 515 Tm (6) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 515 Tm (Payments and party ledger) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 515 Tm (Receipts, payments, outstanding balance,) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 503 Tm (credit-limit warning, and payment account) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 491 Tm (balances.) Tj ET
+0.973 0.980 0.988 rg 52 451 491 33 re f
+0.796 0.835 0.882 RG 0.5 w 52 451 m 543 451 l S
+BT /F2 9.5 Tf 0.059 0.231 0.388 rg 1 0 0 1 60 470 Tm (7) Tj ET
+BT /F2 9 Tf 0.141 0.196 0.267 rg 1 0 0 1 95 470 Tm (Reports and print) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 470 Tm (Sales, stock, party ledger, branch reports,) Tj ET
+BT /F1 8.8 Tf 0.141 0.196 0.267 rg 1 0 0 1 247 458 Tm (audit views, and invoice printing.) Tj ET
+0.796 0.835 0.882 RG 0.5 w 52 38 m 543 38 l S
+BT /F1 8 Tf 0.392 0.455 0.545 rg 1 0 0 1 52 24 Tm (Retail Billing Application - V1 Study Guide) Tj ET
+BT /F1 8 Tf 0.392 0.455 0.545 rg 1 0 0 1 509 24 Tm (Page 2) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 3414 >>
+stream
+BT /F2 15 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 790 Tm (5. Questions to resolve before coding transactions) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 765 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 765 Tm (What is the invoice numbering format, and is it unique per branch and financial) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 751 Tm (year?) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 736 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 736 Tm (How should walk-in customers, saved customers, split payments, discounts, and) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 722 Tm (credit sales work?) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 707 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 707 Tm (Are sales returns, purchase returns, invoice cancellation, and stock adjustments) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 693 Tm (part of V1?) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 678 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 678 Tm (Is negative stock allowed, warned, or blocked?) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 663 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 663 Tm (Does V1 need branch-to-branch stock transfer, cashier/accountant roles, or only) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 649 Tm (admin and user?) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 634 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 634 Tm (What GST place-of-supply rules determine CGST/SGST versus IGST?) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 619 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 619 Tm (What audit trail, backup, invoice-print, and data-migration requirements are) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 605 Tm (needed before production?) Tj ET
+BT /F2 15 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 590 Tm (6. Practical checklist for your next discussion) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 565 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 565 Tm (Confirm the Notion document is the reference for master data and inventory) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 551 Tm (decisions.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 536 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 536 Tm (Ask your friend to define invoice, payment, return, and cancellation flows next.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 521 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 521 Tm (Agree on authorization middleware before building master or transaction APIs.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 506 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 506 Tm (Build and test each module independently before connecting it to billing and) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 492 Tm (stock movement.) Tj ET
+BT /F2 10 Tf 0.059 0.231 0.388 rg 1 0 0 1 52 477 Tm (-) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 477 Tm (Do not add complex ERP modules until the core billing, stock, and payment flows) Tj ET
+BT /F1 9.4 Tf 0.141 0.196 0.267 rg 1 0 0 1 65 463 Tm (are reliable.) Tj ET
+0.796 0.835 0.882 RG 0.5 w 52 38 m 543 38 l S
+BT /F1 8 Tf 0.392 0.455 0.545 rg 1 0 0 1 52 24 Tm (Retail Billing Application - V1 Study Guide) Tj ET
+BT /F1 8 Tf 0.392 0.455 0.545 rg 1 0 0 1 509 24 Tm (Page 3) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 9 0 R >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000134 00000 n 
+0000000204 00000 n 
+0000000279 00000 n 
+0000005884 00000 n 
+0000006020 00000 n 
+0000010355 00000 n 
+0000010491 00000 n 
+0000013957 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+14094
+%%EOF

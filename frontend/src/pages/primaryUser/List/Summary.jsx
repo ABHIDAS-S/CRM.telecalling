@@ -68,18 +68,20 @@ const formatCallDuration = (startTime, endTime) => {
   if (!startTime || !endTime || Number.isNaN(start) || Number.isNaN(end) || end < start) return "—"
 
   const totalSeconds = Math.floor((end - start) / 1000)
-  const hours = Math.floor(totalSeconds / 3600)
+  const days = Math.floor(totalSeconds / 86400)
+  const hours = Math.floor((totalSeconds % 86400) / 3600)
   const minutes = Math.floor((totalSeconds % 3600) / 60)
   const seconds = totalSeconds % 60
-  return `${hours} hr ${minutes} min ${seconds} sec`
+  return `${days ? `${days} d ` : ""}${hours} h ${minutes} m ${seconds} s`
 }
 
 const formatTotalDuration = (value) => {
   const totalSeconds = Math.max(0, Number(value) || 0)
-  const hours = Math.floor(totalSeconds / 3600)
+  const days = Math.floor(totalSeconds / 86400)
+  const hours = Math.floor((totalSeconds % 86400) / 3600)
   const minutes = Math.floor((totalSeconds % 3600) / 60)
   const seconds = totalSeconds % 60
-  return `${hours} hr ${minutes} min ${seconds} sec`
+  return `${days ? `${days} d ` : ""}${hours} h ${minutes} m ${seconds} s`
 }
 
 const toApiDate = (value) => {
