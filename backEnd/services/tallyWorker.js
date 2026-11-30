@@ -1,10 +1,50 @@
 import { randomUUID } from "node:crypto"
 import Customer from "../model/secondaryUser/tallyCustomerSchema.js"
-import { TallyBatch, TallyImport } from "../model/tallyImportSchema.js"
+import { TallyBatch, TallyImport, TallyRejectedRow } from "../model/tallyImportSchema.js"
 import { ensureTallyIndexes } from "./tallyImportService.js"
 import { tallyIdentity, tallyUpsert, tallyFields, normalizeTallyRecord } from "./tallyRecords.js"
 
 const LEASE_MS = 5 * 60000
+const rowWriteReasons = new Map([
+  [11000, "Conflicts with an existing customer under a database uniqueness rule. Check the matching customer details before retrying."],
+  [121, "The database rejected this customer's details under a validation rule."],
+])
+
+async function saveImportBatch(batch, records, job) {
+  const groups = new Map()
+  for (const [index, record] of records.entries()) {
+    const key = tallyIdentity(record)
+    const group = groups.get(key) ?? { rows: [] }
+    group.record = record
+    if (batch.excelRows) group.rows.push(batch.excelRows[index])
+    groups.set(key, group)
+  }
+  const entries = [...groups.values()]
+  try {
+    await Customer.bulkWrite(entries.map(({ record }) => tallyUpsert(record, job)), { ordered: false, strict: false })
+    return []
+  } catch (error) {
+    const errors = error.writeErrors
+    if (batch.excelRows?.length !== records.length ||
+        error.result?.getWriteConcernError?.() || !Array.isArray(errors) || !errors.length ||
+        errors.some(write => !entries[write.index] || !rowWriteReasons.has(write.code))) throw error
+
+    const skipped = errors.flatMap(write => {
+      const { record, rows } = entries[write.index]
+      return rows.map(row => ({
+        ...row,
+        customer: record.Customer,
+        reason: rowWriteReasons.get(write.code),
+      }))
+    })
+    if (job.skippedExportHeaders?.length) {
+      await TallyRejectedRow.bulkWrite(skipped.map(({ row, values }) => ({
+        updateOne: { filter: { jobId: job._id, row }, update: { $set: { values } }, upsert: true },
+      })))
+    }
+    return skipped.map(({ row, customer, reason }) => ({ row, customer, reason }))
+  }
+}
 
 export async function processNextTallyImport() {
   await ensureTallyIndexes()
@@ -30,12 +70,12 @@ export async function processNextTallyImport() {
       const normalized = batch.records.map((record, index) => normalizeTallyRecord(
         Object.fromEntries(tallyFields.map(field => [field, record[field] ?? (field === "Gstno" ? record.gstNo : undefined) ?? ""])), index + 1, { staged: true }
       ))
-      const records = [...new Map(normalized.map(record => [tallyIdentity(record), record])).values()]
       // Explicit validation happened before durable acceptance. Pipeline writes do
       // not depend on Mongoose save hooks or implicit update validators.
-      await Customer.bulkWrite(records.map(record => tallyUpsert(record, job)), { ordered: false, strict: false })
+      const skipped = await saveImportBatch(batch, normalized, job)
       const checkpoint = await TallyImport.updateOne({ ...owned, nextBatch: job.nextBatch }, {
-        $inc: { nextBatch: 1, processed: batch.records.length },
+        $inc: { nextBatch: 1, processed: batch.records.length - skipped.length, total: -skipped.length, skipped: skipped.length },
+        ...(skipped.length ? { $push: { skippedRows: { $each: skipped } } } : {}),
         $set: { leaseUntil: new Date(Date.now() + LEASE_MS) },
       })
       if (!checkpoint.matchedCount) return true
