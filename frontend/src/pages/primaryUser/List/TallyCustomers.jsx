@@ -139,6 +139,7 @@ function SkippedImportRows({ job, onClose }) {
     <section className="mb-3 shrink-0 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm" aria-label="Skipped Excel rows">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-semibold text-amber-950">{job.skipped.toLocaleString()} skipped Excel rows</h2>
+        {job.duplicateSkipped > 0 && <p>{job.duplicateSkipped.toLocaleString()} skipped because of duplicate data</p>}
         <div className="flex flex-wrap items-center gap-3">
           {job.canDownloadSkipped && <button type="button" disabled={downloading} onClick={downloadSkipped}
             className="inline-flex items-center gap-1.5 rounded-md bg-blue-700 px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
@@ -382,7 +383,10 @@ export default function TallyCustomers() {
           setRefresh(value => value + 1)
           setImportResult(job)
           if (job.status === "completed") {
-            setNotice(`Excel import completed. ${job.processed.toLocaleString()} rows processed · ${(job.skipped ?? 0).toLocaleString()} skipped.`)
+            const duplicateNotice = job.duplicateSkipped > 0
+              ? ` (${job.duplicateSkipped.toLocaleString()} due to duplicate data)`
+              : ""
+            setNotice(`Excel import completed. ${job.processed.toLocaleString()} rows processed · ${(job.skipped ?? 0).toLocaleString()} skipped${duplicateNotice}.`)
           }
           else {
             setNotice("")
