@@ -6,6 +6,9 @@ Set backend environment variables (never frontend variables):
 
 - `MONGO_URI`: existing CRM MongoDB connection, also used by the worker.
 - `TALLY_API_KEY_SHA256`: SHA-256 hexadecimal hash of a random API key (generate at least 32 random bytes).
+- `MARG_API_KEY_SHA256`: SHA-256 hexadecimal hash of a separate key for Marg API imports. Marg sends the original key as `X-Marg-API-Key` to `POST /api/integrations/marg/v1/imports` and uses the same payload and job status format as Tally.
+
+Configure exactly one `CAMET` branch and one `ACCUANET` branch in the CRM. Tally API imports save the Camet branch ID. Marg API imports save the Accuanet branch ID. Admin Excel uploads use the branch selected in the import form. Excel callers that omit the branch ID retain the Accuanet default.
 
 Give the original key securely to the Tally sender. Store only its hash in backend configuration. Never log keys or commit them. Deploy over HTTPS. Rotate/revoke by replacing/removing the hash and restarting the backend. One source company is supported; multiple sources require separate credentials and access mappings.
 

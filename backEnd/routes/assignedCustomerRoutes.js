@@ -5,7 +5,7 @@ import models from "../model/auth/authSchema.js"
 import AssignCustomer from "../model/secondaryUser/assignCustomerSchema.js"
 import Customer from "../model/secondaryUser/tallyCustomerSchema.js"
 import CustomerCall, { callOutcomes } from "../model/secondaryUser/customerCallSchema.js"
-import { TALLY_COMPANY } from "../config/tally.js"
+import { INDIA_UTC_OFFSET_MS, TALLY_COMPANY } from "../config/tally.js"
 
 const router = express.Router()
 const isId = value => typeof value === "string" && /^[a-f0-9]{24}$/i.test(value)
@@ -27,7 +27,7 @@ router.use(authMiddleware, async (req, res, next) => {
 router.get("/", async (req, res) => {
   const { after, outcome } = req.query
   if (after !== undefined && !isId(after)) return res.status(400).json({ message: "Invalid customer cursor." })
-  if (outcome !== undefined && !callOutcomes.includes(outcome)) {
+  if (outcome !== undefined && outcome !== noCallsOutcome && !callOutcomes.includes(outcome)) {
     return res.status(400).json({ message: "Invalid customer outcome." })
   }
   try {
@@ -52,7 +52,7 @@ router.get("/", async (req, res) => {
         ],
         as: "latestCall",
       } },
-      { $set: { outcome: { $first: "$latestCall.outcome" } } },
+      { $set: { outcome: { $ifNull: [{ $first: "$latestCall.outcome" }, noCallsOutcome] } } },
       { $facet: {
         counts: [{ $group: { _id: "$outcome", count: { $sum: 1 } } }],
         page: [
@@ -68,7 +68,7 @@ router.get("/", async (req, res) => {
     ])
     const customers = page.slice(0, pageSize)
     for (const customer of customers) customer.Customer = customer.name || customer.Customer
-    const outcomeCounts = Object.fromEntries(counts.filter(row => row._id).map(row => [row._id, row.count]))
+    const outcomeCounts = Object.fromEntries(counts.map(row => [row._id, row.count]))
     const total = outcome ? (outcomeCounts[outcome] ?? 0) : counts.reduce((sum, row) => sum + row.count, 0)
     res.json({ data: customers, total, outcomeCounts, outcomes: callOutcomes, nextCursor: page.length > pageSize ? customers.at(-1)._id : null })
   } catch {
@@ -78,7 +78,7 @@ router.get("/", async (req, res) => {
 
 router.get("/calls", async (req, res) => {
   const { outcome, before } = req.query
-  if ((outcome !== undefined && outcome !== noCallsOutcome && !callOutcomes.includes(outcome)) ||
+  if ((outcome !== undefined && !callOutcomes.includes(outcome)) ||
       (before !== undefined && (!outcome || !isId(before)))) {
     return res.status(400).json({ message: "Invalid call history filter." })
   }
@@ -94,7 +94,7 @@ router.get("/calls", async (req, res) => {
       { $unwind: "$customer" },
       { $lookup: {
         from: CustomerCall.collection.name, localField: "_id", foreignField: "customerId",
-        pipeline: [{ $project: { outcome: 1, followUpDate: 1, remarks: 1 } }],
+        pipeline: [{ $project: { outcome: 1, createdAt: 1, followUpDate: 1, remarks: 1 } }],
         as: "calls",
       } },
       { $unwind: "$calls" },
@@ -109,20 +109,12 @@ router.get("/calls", async (req, res) => {
           { $limit: pageSize + 1 },
           { $project: {
             _id: "$calls._id", customerId: "$_id", outcome: "$calls.outcome",
-            followUpDate: "$calls.followUpDate", remarks: "$calls.remarks",
+            createdAt: "$calls.createdAt", followUpDate: "$calls.followUpDate", remarks: "$calls.remarks",
             customerName: { $ifNull: ["$customer.name", "$customer.Customer", "$customer.Contactperson", "Customer unavailable"] },
           } },
         ],
       } },
     ])
-    const noCallScope = { staffId, ...(calledCustomerIds.length ? { _id: { $nin: calledCustomerIds } } : {}) }
-    const noCallCount = await AssignCustomer.countDocuments(noCallScope)
-    const calls = outcome === noCallsOutcome
-      ? await AssignCustomer.find({ ...noCallScope, ...(before ? { _id: { $lt: before } } : {}) })
-        .select("_id").sort({ _id: -1 }).limit(pageSize + 1).lean()
-      : outcome ? await CustomerCall.find({ staffId, outcome, ...(before ? { _id: { $lt: before } } : {}) })
-        .select("customerId outcome followUpDate remarks").sort({ _id: -1 }).limit(pageSize + 1).lean()
-      : []
     const page = calls.slice(0, pageSize)
     res.json({
       counts: Object.fromEntries(counts.map(row => [row._id, row.count])),
@@ -149,7 +141,13 @@ router.post("/:customerId/calls", async (req, res) => {
       Customer.exists({ _id: customerId, sourceCompanyId: TALLY_COMPANY }),
     ])
     if (!assignment || !customer) return res.status(404).json({ message: "This customer is no longer assigned to you." })
-    const call = await CustomerCall.create({ customerId, staffId, outcome, followUpDate, primeAttention, remarks })
+    const createdAt = new Date()
+    const nextDay = new Date(createdAt.getTime() + INDIA_UTC_OFFSET_MS)
+    nextDay.setUTCHours(24, 0, 0, 0)
+    if (followUpDate && Date.parse(followUpDate) < nextDay.getTime() - INDIA_UTC_OFFSET_MS) {
+      return res.status(400).json({ message: "Choose a follow-up date from the next calendar day onward (IST)." })
+    }
+    const call = await CustomerCall.create({ customerId, staffId, outcome, followUpDate, primeAttention, remarks, createdAt })
     res.status(201).json({ id: call._id })
   } catch {
     res.status(503).json({ message: "Unable to save call details." })

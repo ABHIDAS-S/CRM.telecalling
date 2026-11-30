@@ -19,13 +19,13 @@ function countFor(row, outcome) {
 }
 
 const dateFilters = [
-  ["all", "All time"],
   ["today", "Today"],
   ["yesterday", "Yesterday"],
   ["this-week", "This week"],
   ["this-month", "This month"],
   ["month", "Choose a month"],
   ["date", "Choose a date"],
+  ["all", "All time"],
 ]
 
 function CallDetails({ detail, staff, period, date, onClose, onTransferred }) {
@@ -145,7 +145,7 @@ function CallDetails({ detail, staff, period, date, onClose, onTransferred }) {
         : <div className="overflow-x-auto">
           <table className="w-full min-w-[840px] text-left text-sm">
             <thead className="bg-slate-100 text-xs text-slate-700"><tr>
-              {["Select", "Customer", "Call date", "Outcome", "Remarks", "Follow-up", "Call staff", "Assigned staff"].map(label => (
+              {["Select", "Customer", "Outcome", "Remarks", "Follow-up (IST)", "Call staff", "Assigned staff"].map(label => (
                 <th key={label} scope="col" className="px-4 py-3">{label}</th>
               ))}
             </tr></thead>
@@ -166,11 +166,16 @@ function CallDetails({ detail, staff, period, date, onClose, onTransferred }) {
                         })
                       }} />
                   </td>
-                  <td className="px-4 py-3 font-medium">{call.customerName}</td>
-                  <td className="px-4 py-3">{call.createdAt ? new Date(call.createdAt).toLocaleString() : "—"}</td>
+                  <td className="px-4 py-3">
+                    <div className="font-medium">{call.customerName}</div>
+                    <div className="mt-1 text-xs text-slate-700">
+                      {call.createdAt ? <>Created <time dateTime={call.createdAt}>{new Date(call.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</time> IST</>
+                        : "Creation date unavailable"}
+                    </div>
+                  </td>
                   <td className="px-4 py-3">{call.outcome}</td>
                   <td className="max-w-64 whitespace-pre-wrap break-words px-4 py-3">{call.remarks || "—"}</td>
-                  <td className="px-4 py-3">{call.followUpDate ? new Date(call.followUpDate).toLocaleString() : "—"}</td>
+                  <td className="px-4 py-3">{call.followUpDate ? new Date(call.followUpDate).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}</td>
                   <td className="px-4 py-3">{staffNames.get(call.staffId) || "Staff unavailable"}</td>
                   <td className="px-4 py-3">{call.assignment ? staffNames.get(call.assignment.staffId) || "Staff unavailable" : "Unassigned"}</td>
                 </tr>
@@ -189,7 +194,7 @@ function CallDetails({ detail, staff, period, date, onClose, onTransferred }) {
 export default function TallyCallSummary() {
   const [report, setReport] = useState(null)
   const [error, setError] = useState("")
-  const [period, setPeriod] = useState("all")
+  const [period, setPeriod] = useState("today")
   const [date, setDate] = useState("")
   const [detail, setDetail] = useState(null)
   const [summaryRefresh, setSummaryRefresh] = useState(0)
@@ -261,14 +266,19 @@ export default function TallyCallSummary() {
           : !report ? <p role="status" className="px-4 py-6 text-sm text-slate-600">Loading call summary…</p>
           : !report.staff.length ? <p className="px-4 py-6 text-sm text-slate-600">No staff accounts found.</p>
           : <div className="min-h-0 flex-1 overflow-auto" tabIndex={0} role="region" aria-label="Staff call counts">
-            <table className="w-full min-w-[740px] text-sm">
+            <table className="w-full min-w-[820px] text-sm">
+              <caption className="px-4 py-2 text-left text-xs text-slate-600">
+                Assigned Calls shows current customer assignments. Total Calls shows submitted calls for the selected dates.
+              </caption>
               <thead className="bg-slate-100 text-xs text-slate-700"><tr>
                 <th scope="col" className="px-4 py-3 text-left">Staff member</th>
+                <th scope="col" className="px-3 py-3 text-right">Assigned Calls</th>
                 {metrics.map(({ label }) => <th key={label} scope="col" className="px-3 py-3 text-right">{label}</th>)}
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {report.staff.map(member => <tr key={member._id} className="even:bg-slate-50">
                   <th scope="row" className="px-4 py-2.5 text-left font-medium">{member.name || "Unnamed staff member"}</th>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{(member.assignedCount ?? 0).toLocaleString()}</td>
                   {metrics.map(({ label, outcome }) => <td key={label} className="px-3 py-2.5 text-right tabular-nums">{countFor(member, outcome)}</td>)}
                 </tr>)}
               </tbody>

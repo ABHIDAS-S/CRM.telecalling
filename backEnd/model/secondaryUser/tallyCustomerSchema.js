@@ -18,6 +18,8 @@ const TallyCustomerSchema = new mongoose.Schema(
     Emailid: { type: String, trim: true, default: "" },
     Tallyserialno: { type: String, trim: true },
     Gstno: { type: String, trim: true, default: "" },
+    branch: { type: String, enum: ["Tally", "Marg"] },
+    branchId: { type: mongoose.Schema.Types.ObjectId, ref: "Branch" },
 
     // Internal single-company namespace; not supplied in the request.
     // sourceCompanyId must identify the source company across integrations.
