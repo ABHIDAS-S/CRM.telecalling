@@ -46,6 +46,7 @@ export function publicJob(job) {
     completedBatches: job.nextBatch,
     error: job.error || null,
     skipped: job.skipped ?? 0,
+    duplicateSkipped: job.duplicateSkipped ?? 0,
     canDownloadSkipped: Boolean(job.skipped && job.skippedExportHeaders?.length),
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,

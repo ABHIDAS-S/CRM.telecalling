@@ -519,6 +519,39 @@ test("Excel imports valid rows and reports skipped rows using their original she
   assert.ok(await Customer.exists({ name: "Correctable customer" }))
 })
 
+test("reimporting unchanged Excel rows counts and exports duplicates", async () => {
+  const headers = { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" }
+  const url = `${base}/report/imports`
+  const post = async email => {
+    const response = await fetch(url, {
+      method: "POST", headers, body: JSON.stringify({
+        data: [{ name: "Repeat customer", email }], rowNumbers: [4],
+        exportColumns: [{ key: "name", label: "Name" }, { key: "email", label: "Email" }],
+      }),
+    })
+    assert.equal(response.status, 202)
+    const job = await response.json()
+    await processNextTallyImport()
+    return job
+  }
+  await post("original@example.com")
+  const duplicate = await post("original@example.com")
+  const { data: jobs } = await (await fetch(url, { headers })).json()
+  const result = jobs.find(job => job.id === duplicate.id)
+  assert.equal(result.status, "completed")
+  assert.equal(result.processed, 0)
+  assert.equal(result.skipped, 1)
+  assert.equal(result.duplicateSkipped, 1)
+  const response = await fetch(`${url}/${duplicate.id}/skipped-export`, { headers })
+  assert.equal(response.status, 200)
+  const exported = await response.json()
+  assert.deepEqual(exported.rows, [{ row: 4, values: ["Repeat customer", "original@example.com"] }])
+  assert.match(exported.issues[0].reason, /Duplicate data/)
+  await post("changed@example.com")
+  assert.equal(await Customer.countDocuments(), 1)
+  assert.equal((await Customer.findOne().lean()).Emailid, "changed@example.com")
+})
+
 test("Excel worker skips a database-rejected row and saves the other rows in the batch", async () => {
   const headers = { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" }
   const url = `${base}/report/imports`

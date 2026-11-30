@@ -20,6 +20,7 @@ const jobSchema = new mongoose.Schema({
   heartbeatAt: { type: Date, default: Date.now },
   error: String,
   skipped: { type: Number, default: 0 },
+  duplicateSkipped: { type: Number, default: 0 },
   skippedExportHeaders: { type: [String], default: undefined },
   skippedRows: {
     type: [{ _id: false, row: Number, customer: String, reason: String }],

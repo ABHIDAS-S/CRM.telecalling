@@ -39,14 +39,7 @@ export function tallyIdentity(record) {
   return JSON.stringify([record.Customer, record.Tallyserialno, record.Mobilenumber])
 }
 
-// Pipeline updates fence out writes from older imports, including a stale worker.
-// $literal is essential: user values beginning with '$' are data, not expressions.
-export function tallyUpsert(record, job) {
-  const generation = { $ifNull: ["$syncGeneration", -1] }
-  const apply = { $or: [
-    { $lt: [generation, job.generation] },
-    { $and: [{ $eq: [generation, job.generation] }, { $lte: [{ $ifNull: ["$syncBatch", -1] }, job.nextBatch] }] },
-  ] }
+export function tallyCustomerFields(record, job) {
   const { Customer, Tallyserialno, Mobilenumber, ...details } = record
   const scope = { sourceCompanyId: job.sourceCompanyId, Mobilenumber }
   const filter = Tallyserialno
@@ -57,10 +50,22 @@ export function tallyUpsert(record, job) {
     ...details, ...scope, ...identity,
     ...(job.branch ? { branch: job.branch } : {}),
     ...(job.branchId ? { branchId: job.branchId } : {}),
-    syncGeneration: job.generation, syncBatch: job.nextBatch, lastImportId: job._id,
   }
+  return { filter, values }
+}
+
+// Pipeline updates fence out writes from older imports, including a stale worker.
+// $literal keeps user values beginning with '$' as data.
+export function tallyUpsert(record, job) {
+  const { filter, values } = tallyCustomerFields(record, job)
+  const generation = { $ifNull: ["$syncGeneration", -1] }
+  const apply = { $or: [
+    { $lt: [generation, job.generation] },
+    { $and: [{ $eq: [generation, job.generation] }, { $lte: [{ $ifNull: ["$syncBatch", -1] }, job.nextBatch] }] },
+  ] }
+  Object.assign(values, { syncGeneration: job.generation, syncBatch: job.nextBatch, lastImportId: job._id })
   const set = Object.fromEntries(Object.entries(values).map(([field, value]) => [field, { $cond: [apply, { $literal: value }, `$${field}`] }]))
-  if (!Tallyserialno) set.Tallyserialno = { $cond: [apply, "$$REMOVE", "$Tallyserialno"] }
+  if (!record.Tallyserialno) set.Tallyserialno = { $cond: [apply, "$$REMOVE", "$Tallyserialno"] }
   set.createdAt = { $ifNull: ["$createdAt", "$$NOW"] }
   set.updatedAt = { $cond: [apply, "$$NOW", "$updatedAt"] }
   return { updateOne: {
