@@ -16,5 +16,6 @@ const schema = new mongoose.Schema({
 }, { timestamps: true, collection: "customercall" })
 
 schema.index({ staffId: 1, outcome: 1, _id: -1 })
+schema.index({ customerId: 1, _id: -1 })
 
 export default mongoose.model("CustomerCall", schema)

@@ -22,7 +22,7 @@ test("Tally authentication fails closed and binds valid keys to configured scope
       assert.equal(result.status, 401)
       assert.equal(result.next, false)
     }
-    assert.deepEqual(invoke(key), { next: true, scope: { sourceCompanyId: "camet-tally" } })
+    assert.deepEqual(invoke(key), { next: true, scope: { sourceCompanyId: "camet-tally", branch: "Tally" } })
   } finally {
     if (previousHash === undefined) delete process.env.TALLY_API_KEY_SHA256
     else process.env.TALLY_API_KEY_SHA256 = previousHash
