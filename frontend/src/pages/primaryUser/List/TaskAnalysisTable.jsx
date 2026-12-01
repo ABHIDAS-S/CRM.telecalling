@@ -31,6 +31,15 @@ import { StaticSidebar } from "../../../components/primaryUser/StaticSidebar"
 import AdminHeader from "../../../header/AdminHeader"
 import StaffHeader from "../../../header/StaffHeader"
 
+const TruncatedText = ({ children, className = "" }) => (
+  <span className={`group relative block min-w-0 truncate ${className}`} title={children}>
+    {children}
+    <span className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-max max-w-xs rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-white opacity-0 shadow-xl transition-all duration-150 group-hover:-translate-y-0.5 group-hover:opacity-100">
+      {children}
+    </span>
+  </span>
+)
+
 const TaskAnalysisTable = () => {
   const { label } = useParams()
   const [netAmount, setnetAmount] = useState(0)
@@ -49,7 +58,6 @@ const now=new Date()
   const [activeUserId, setActiveUserId] = useState(null)
   const [periodMode, setperiodMode] = useState("all")
   const [targetData, settargetData] = useState([])
-  console.log(targetData)
   const [openModal, setOpenModal] = useState(false)
   const [productlist, setproductList] = useState([])
   const [achievedproducts, setacheivedProducts] = useState([])
@@ -59,19 +67,17 @@ const now=new Date()
   const { data: taskAnalysisLeads, loading } = UseFetch(
     loggedUser &&
       selectedCompanyBranch &&
-      `/lead/getalltaskAnalysisLeads?selectedBranch=${selectedCompanyBranch}`
+      `/lead/getalltaskAnalysisLeads?selectedBranch=${selectedCompanyBranch}&taskName=${encodeURIComponent(label)}`,
+    { cacheTime: 60000 }
   )
+console.log(loading)
   const { data: branchProduct } = UseFetch(
-    `/product/getallbranchProduct?branch=${selectedCompanyBranch}`
+    selectedCompanyBranch && `/product/getallbranchProduct?branch=${selectedCompanyBranch}`,
+    { cacheTime: 60000 }
   )
-  console.log(selectedCompanyBranch)
-  console.log(loading)
-  console.log(selectedData)
-  console.log(taskAnalysisLeads)
   const location = useLocation()
   const { branchid } = location.state || {}
   const navigate = useNavigate()
-  console.log("hhhhh")
   useEffect(() => {
     const userData = localStorage.getItem("user")
     const user = JSON.parse(userData)
@@ -79,7 +85,6 @@ const now=new Date()
   }, [])
  useEffect(() => {
     if (selectedCategory) {
-      console.log("jj")
       const Datas = targetData?.userWiseResults
 
       const filteredList = branchProduct
@@ -92,21 +97,12 @@ const now=new Date()
             ) || String(item.category_id) === String(selectedCategory?.Id)
         )
         .map((item) => item.productName || item.serviceName)
-      console.log(filteredList)
       setproductList(filteredList)
-      console.log("J")
-      console.log(targetData)
      
-      console.log("hhh")
-
-      console.log(Datas)
-      console.log("hhhh")
 
       const filteredselectedCategory = Datas.flatMap(
         (user) => user.categories || []
       ).filter((item) => item.categoryId === selectedCategory?.Id)
-console.log(filteredselectedCategory)
-      console.log("Hh")
       const summary = filteredselectedCategory.reduce(
         (acc, cur) => {
           acc.target += Number(cur.target || 0)
@@ -116,12 +112,8 @@ console.log(filteredselectedCategory)
         },
         { target: 0, achieved: 0, balance: 0 }
       )
-      console.log("hhh")
       setselectedDataPopup(summary)
-      console.log(filteredselectedCategory && filteredselectedCategory.length)
       if (filteredselectedCategory && filteredselectedCategory.length) {
-console.log("hh")
-console.log(filteredselectedCategory)
         setacheivedProducts((prev) => [
           ...prev,
           ...filteredselectedCategory.flatMap((item) =>
@@ -165,11 +157,7 @@ console.log(filteredselectedCategory)
 
   useEffect(() => {
     if (taskAnalysisLeads && taskAnalysisLeads.length > 0) {
-      console.log(taskAnalysisLeads)
       const a = taskAnalysisLeads.map((item) => item.leadId)
-      console.log(a)
-      console.log(taskAnalysisLeads.length)
-      console.log(label)
       const filteredLeads = filterLeadsByLastTaskLabel(taskAnalysisLeads, label)
       const groupedLeads = {}
       let grandTotal = 0 //to hold total across all
@@ -189,7 +177,6 @@ console.log(filteredselectedCategory)
     }
   }, [taskAnalysisLeads])
   const filterLeadsByLastTaskLabel = (leads, label) => {
-    console.log(label)
     return leads.filter((lead) => {
       const logs = lead.activityLog
       if (!logs || logs.length === 0) return false
@@ -213,9 +200,6 @@ console.log(filteredselectedCategory)
   }
   const handleMoreClick = (id, name) => {
     const Datas = targetData?.userWiseResults
-    console.log(id)
-    console.log(name)
-    console.log("hh")
     const filteredList = branchProduct
       .filter(
         (item) =>
@@ -224,12 +208,8 @@ console.log(filteredselectedCategory)
           ) || String(item.category_id) === String(id)
       )
       .map((item) => item.productName || item.serviceName)
-    console.log(filteredList)
     setproductList(filteredList)
     setselectedCategory({ Id: id, categoryName: name })
-    console.log("J")
-    console.log(targetData)
-    console.log(loggedUser?._id)
    
     // const filteredselectedCategory =
     //   filteredloggedUserItem[0].categories.filter(
@@ -238,7 +218,6 @@ console.log(filteredselectedCategory)
     const filteredselectedCategory = Datas.flatMap(
       (user) => user.categories || []
     ).filter((item) => item.categoryId === id)
-    console.log("Hh")
     const summary = filteredselectedCategory.reduce(
       (acc, cur) => {
         acc.target += Number(cur.target || 0)
@@ -248,9 +227,7 @@ console.log(filteredselectedCategory)
       },
       { target: 0, achieved: 0, balance: 0 }
     )
-    console.log("hhh")
     setselectedDataPopup(summary)
-    console.log(filteredselectedCategory && filteredselectedCategory.length)
     if (filteredselectedCategory && filteredselectedCategory.length) {
       setacheivedProducts((prev) => [
         ...prev,
@@ -267,7 +244,6 @@ console.log(filteredselectedCategory)
     setOpenModal(true)
   }
   const handleSelectedUser = (category, userId, userName) => {
-console.log("Hhh")
 setActiveUserId(userId)
     setselecteduserName(userName)
     setselectedCategory({
@@ -290,7 +266,6 @@ setActiveUserId(userId)
       },
       { target: 0, achieved: 0, balance: 0 }
     )
-console.log("hh")
     setselectedDataPopup(summary)
     if (filteredselectedCategory && filteredselectedCategory.length) {
       // setacheivedProducts(
@@ -299,7 +274,6 @@ console.log("hh")
       //     amount: product.achieved
       //   })) || []
       // )
-console.log("HHH")
  setacheivedProducts(
         filteredselectedCategory.flatMap((item) =>
           (item.products || []).map((product) => ({
@@ -321,6 +295,7 @@ console.log("HHH")
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
     return diffDays
   }
+  const totalLeadCount = Object.values(tableData).reduce((total, leads) => total + leads.length, 0)
   return (
     <div className=" h-full bg-[#ADD8E6]">
       <div className="flex h-full flex-row">
@@ -334,56 +309,12 @@ console.log("HHH")
           setselectedPeriod={setselectedPeriod}
         />
         <div className="flex flex-1 flex-col overflow-hidden ">
-          <header className="flex items-center justify-between bg-[#ADD8E6]">
+          <header className="bg-[#ADD8E6]">
             {loggedUser?.role?.toLowerCase() === "admin" ? (
               <AdminHeader hide={true}/>
             ) : (
               <StaffHeader hide={true} />
             )}
-
-            <div className="flex items-center gap-1.5 bg-[#ADD8E6] pr-3 h-full">
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <Mail size={15} strokeWidth={2.2} />
-              </button>
-              <div className="relative">
-                <button className="rounded-full p-1.5 transition bg-slate-100">
-                  <MessageSquareText size={15} strokeWidth={2.2} />
-                </button>
-                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-red-500" />
-              </div>
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <Settings size={15} strokeWidth={2.2} />
-              </button>
-              {/* <button className="rounded-full p-1.5 transition bg-slate-100">
-                <User size={15} strokeWidth={2.2} />
-              </button> */}
-
-              <div className="relative">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setShowUserMenu((prev) => !prev)
-                  }}
-                  className="rounded-full p-1.5 transition bg-slate-100"
-                >
-                  <User size={15} strokeWidth={2.2} />
-                </button>
-
-                {/* {showUserMenu && (
-                  <div
-                    onClick={(e) => e.stopPropagation()} 
-                    className="absolute right-0 mt-2 w-32 bg-white border border-slate-200 rounded-md shadow-lg z-50"
-                  >
-                    <button
-                      onClick={handleLogout}
-                      className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
-                    >
-                      Logout
-                    </button>
-                  </div>
-                )} */}
-              </div>
-            </div>
           </header>
           {loading && (
             <div className="w-full h-1 bg-blue-500 animate-pulse"></div>
@@ -424,6 +355,11 @@ console.log("HHH")
 
               {/* Right Section: Total Amount */}
               <div className="flex items-center gap-2 sm:gap-3">
+                <div className="flex items-center gap-1.5 rounded-md bg-blue-50 px-2.5 py-1.5 text-blue-700">
+                  <BarChart3 className="h-4 w-4" aria-hidden="true" />
+                  <span className="text-xs font-semibold uppercase tracking-wide">Leads</span>
+                  <span className="text-base font-bold tabular-nums">{totalLeadCount}</span>
+                </div>
                 {/* Branch Selector */}
                 <div className="relative">
                   <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
@@ -449,41 +385,33 @@ console.log("HHH")
                   <span className="text-xs sm:text-sm font-medium text-gray-600 uppercase tracking-wide">
                     Total:
                   </span>
-                  <span className="text-lg sm:text-xl font-bold bg-gradient-to-r from-green-600 to-emerald-600 bg-clip-text text-transparent">
+                  <span className="inline-flex items-center gap-1 text-lg sm:text-xl font-bold bg-gradient-to-r from-green-600 to-emerald-600 bg-clip-text text-transparent">
+                    <IndianRupee className="h-4 w-4 text-green-600" aria-hidden="true" />
                     {netAmount}
                   </span>
                 </div>
               </div>
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto">
-            <div className="w-full mx-auto px-4 py-3">
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <div className="flex h-full w-full flex-col px-4 py-3">
               {tableData && Object.keys(tableData).length > 0 ? (
-                <div className="space-y-4">
-                  {Object.entries(tableData).map(([staffName, leads]) => (
+                <div className="flex min-h-0 flex-1 flex-col">
+                  {[["All staff", Object.entries(tableData).flatMap(([staffName, leads]) =>
+                    leads.map((lead) => ({ ...lead, staffName }))
+                  )]].map(([staffName, leads]) => (
                     <div
                       key={staffName}
-                      className="bg-white rounded-lg border border-gray-200 overflow-hidden"
+                      className="flex min-h-0 flex-1 flex-col bg-white rounded-lg border border-gray-200 overflow-hidden"
                     >
-                      <div className="bg-gray-50 px-4 py-1 border-b">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-lg font-semibold text-blue-600">
-                            {staffName}
-                          </h3>
-                          <span className="bg-blue-100 text-blue-800 px-2 py-1 rounded text-sm font-medium">
-                            {leads.length} Lead{leads.length !== 1 ? "s" : ""}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="overflow-x-auto">
-                        <table className="border-collapse border border-gray-400 w-full text-sm ">
-                          <thead className="whitespace-nowrap bg-blue-900 text-white sticky top-0 z-30">
+                      <div className="min-h-0 flex-1 overflow-auto">
+                        <table className="w-full border-collapse whitespace-nowrap border border-gray-400 text-xs">
+                          <thead className="sticky top-0 z-30 whitespace-nowrap bg-blue-900 text-white">
                             <tr>
-                              <th className="border border-r-0 border-gray-400 px-4 py-2">
+                              <th className="border border-r-0 border-gray-400 px-2 py-1.5">
                                 SNO.
                               </th>
-                              <th className="border border-r-0 border-gray-400 px-4 py-2">
+                              <th className="border border-r-0 border-gray-400 px-2 py-1.5">
                                 Name
                               </th>
                               <th className="border border-r-0 border-l-0 border-gray-400 px-4 py-2 max-w-[200px] min-w-[200px]">
@@ -514,6 +442,16 @@ console.log("HHH")
                           <tbody>
                             {leads.map((item, index) => (
                               <React.Fragment key={item._id}>
+                                {(!index || leads[index - 1].staffName !== item.staffName) && (
+                                  <tr className="bg-sky-50">
+                                    <td colSpan={9} className="border-y border-sky-200 px-4 py-2 text-left text-sm font-semibold text-sky-800">
+                                      <span>{item.staffName || "Unassigned"}</span>
+                                      <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-700">
+                                        {leads.filter((lead) => lead.staffName === item.staffName).length} lead{leads.filter((lead) => lead.staffName === item.staffName).length !== 1 ? "s" : ""}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                )}
                                 <tr className="bg-white border border-gray-400 border-b-0 hover:bg-gray-50 transition-colors text-center ">
                                   <td className="px-4 border border-b-0 border-gray-400"></td>
                                   <td
@@ -527,7 +465,7 @@ console.log("HHH")
                                     }`}
                                     style={{ lineHeight: "1.5em" }}
                                   >
-                                    {item?.customerName?.customerName}
+                                    <TruncatedText className="max-w-[180px] uppercase">{item?.customerName?.customerName || "—"}</TruncatedText>
                                   </td>
                                   <td className="px-4 text-black">
                                     {item?.mobile}
@@ -581,7 +519,7 @@ console.log("HHH")
                                   <td className="px-4 text-black">LeadDate</td>
                                   <td className="px-4 text-black">Due Date</td>
                                   <td className="px-4 text-black">
-                                    Remaing Day's
+                                    Remaining Days
                                   </td>
                                   <td className="px-4 text-black">
                                     Last Comment
@@ -595,7 +533,7 @@ console.log("HHH")
                                   <td className="border border-t-0 border-b-0 border-gray-400 px-4 text-blue-400 hover:text-blue-500 hover:cursor-pointer">
                                     <button
                                       onClick={() => {
-                                        setselectedData(item?.activityLog)
+                                        setselectedData(item?.activityLog || [])
                                         setselectedLeadId(item?.leadId)
                                         setShowModal(true)
                                       }}
@@ -624,7 +562,7 @@ console.log("HHH")
                                   <td className="border border-t-0 border-r-0 border-l-0 border-b-0 border-gray-400 px-4 py-0.5 text-red-400 text-md font-bold">
                                     {getRemainingDays(item.dueDate)} days left
                                   </td>
-                                  <td className="border border-t-0 border-r-0 border-l-0 border-b-0 border-gray-400 px-4 py-0.5 text-black">
+                                  <td className="max-w-[360px] whitespace-normal break-words border border-t-0 border-r-0 border-l-0 border-b-0 border-gray-400 px-2 py-1 text-black">
                                     {item?.activityLog[
                                       item?.activityLog?.length - 1
                                     ]?.remarks || "No comments"}

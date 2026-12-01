@@ -10410,53 +10410,79 @@ export const UpdaeOrSubmitdemofollowByfollower = async (req, res) => {
 
 export const GetalltaskanalysisLeads = async (req, res) => {
   try {
-    const { selectedBranch } = req.query;
-    const result = await LeadMaster.find({
+    const { selectedBranch, mode } = req.query;
+    if (mode === "summary") {
+      const leads = await LeadMaster.find({ leadBranch: selectedBranch, leadClosed: false, leadLost: false, reallocatedTo: false })
+        .select("activityLog")
+        .lean();
+      const taskIds = new Set();
+      const activeLogs = [];
+      for (const lead of leads) {
+        const lastOpenTask = (lead.activityLog || []).filter((log) =>
+          log.taskId && log.taskTo !== undefined && log.taskTo !== null &&
+          log.taskClosed === false && log.followupClosed === false &&
+          log.allocatedClosed === false && log.allocationlist !== true
+        ).at(-1);
+        if (!lastOpenTask) continue;
+        activeLogs.push(lastOpenTask);
+        taskIds.add(String(lastOpenTask.taskId));
+      }
+      const tasks = await Task.find({ _id: { $in: [...taskIds] } }).select("taskName").lean();
+      const names = new Map(tasks.map(task => [String(task._id), task.taskName]));
+      const counts = new Map();
+      for (const log of activeLogs) {
+        const name = names.get(String(log.taskId));
+        if (name) counts.set(name, (counts.get(name) || 0) + 1);
+      }
+      const data = [...counts].map(([label, value]) => ({ label, value })).sort((a, b) => a.label.localeCompare(b.label));
+      return res.status(200).json({ message: "task analysis summary found", data });
+    }
+    const leadFilter = {
       leadBranch: selectedBranch,
       leadClosed: false,
       leadLost: false,
       reallocatedTo: false,
-    })
+    };
+    if (typeof req.query.taskName === "string" && req.query.taskName.trim()) {
+      const task = await Task.findOne({ taskName: req.query.taskName.trim() })
+        .select("_id")
+        .lean();
+      if (!task) return res.status(200).json({ message: "no matching task", data: [] });
+      leadFilter.activityLog = {
+        $elemMatch: {
+          taskId: task._id,
+          taskClosed: false,
+          followupClosed: false,
+          allocatedClosed: false,
+          $or: [
+            { allocationlist: { $exists: false } },
+            { allocationlist: false },
+          ],
+        },
+      };
+    }
+    const result = await LeadMaster.find(leadFilter)
+      .select("leadId customerName mobile phone email leadDate dueDate balanceAmount netAmount activityLog")
       .populate({ path: "customerName", select: "customerName" })
       .lean();
 
-    const alltaskanalysisleads = [];
-
-    // filter leads that have more than 1 activity
-    const filtered = result.filter((item) => item.activityLog.length > 1);
-
-    for (const lead of filtered) {
-      // ✅ populate all submittedUser in activityLog
-      const populatedActivityLogs = [];
-      for (const activity of lead.activityLog) {
-        let populatedtaskBy = null;
-        let populatedtask = null;
-        if (activity.submittedUser && activity.submissiondoneByModel) {
-          const SubmittedModel = mongoose.model(activity.submissiondoneByModel);
-          const populatedSubmittedUser = await SubmittedModel.findById(
-            activity.submittedUser
-          )
-            .select("name")
-            .lean();
-          if (activity.taskId && isValidObjectId(activity.taskId)) {
-            populatedtask = await Task.findById(activity.taskId)
-              .select("taskName")
-              .lean();
-          }
-          if (activity.taskBy && isValidObjectId(activity.taskBy)) {
-            populatedtaskBy = await Task.findById(activity.taskBy);
-          }
-
-          populatedActivityLogs.push({
-            ...activity,
-            taskId: populatedtask,
-            taskBy: populatedtaskBy,
-            submittedUser: populatedSubmittedUser,
-          });
-        } else {
-          populatedActivityLogs.push(activity);
-        }
+    const filtered = result;
+    const taskIds = new Set(), staffIds = new Set(), adminIds = new Set();
+    for (const lead of filtered) for (const log of lead.activityLog) {
+      if (log.taskId) taskIds.add(String(log.taskId)); if (log.taskBy) taskIds.add(String(log.taskBy));
+      for (const [id, model] of [[log.submittedUser, log.submissiondoneByModel], [log.taskallocatedTo, log.taskallocatedToModel]]) {
+        if (id) (model === "Admin" ? adminIds : staffIds).add(String(id));
       }
+    }
+    const [tasks, staff, admins] = await Promise.all([
+      Task.find({ _id: { $in: [...taskIds] } }).select("taskName").lean(),
+      models.Staff.find({ _id: { $in: [...staffIds] } }).select("name").lean(),
+      models.Admin.find({ _id: { $in: [...adminIds] } }).select("name").lean(),
+    ]);
+    const taskMap = new Map(tasks.map(x => [String(x._id), x]));
+    const userMap = new Map([...staff, ...admins].map(x => [String(x._id), x]));
+    const alltaskanalysisleads = filtered.map((lead) => {
+      const populatedActivityLogs = lead.activityLog.map(activity => ({ ...activity, taskId: taskMap.get(String(activity.taskId)) || null, taskBy: taskMap.get(String(activity.taskBy)) || null, submittedUser: userMap.get(String(activity.submittedUser)) || null }));
 
       // ✅ find last activity and resolve allocatedTo
       const lastActivity =
@@ -10470,23 +10496,8 @@ export const GetalltaskanalysisLeads = async (req, res) => {
         ? lastActivity.taskallocatedToModel
         : lastActivity.submissiondoneByModel;
 
-      let populatedtaskAllocatedTo = null;
-      if (taskallocatedtoid && tasksubmittedmodel) {
-        const TaskAllocatedModel = mongoose.model(tasksubmittedmodel);
-        populatedtaskAllocatedTo = await TaskAllocatedModel.findById(
-          taskallocatedtoid
-        )
-          .select("name")
-          .lean();
-      }
-
-      // ✅ push to final array
-      alltaskanalysisleads.push({
-        ...lead,
-        activityLog: populatedActivityLogs,
-        allocatedTo: populatedtaskAllocatedTo,
-      });
-    }
+      return { ...lead, activityLog: populatedActivityLogs, allocatedTo: userMap.get(String(taskallocatedtoid)) || null };
+    });
 
     if (result && result.length) {
       return res

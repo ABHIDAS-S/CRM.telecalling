@@ -3,192 +3,36 @@ import { useEffect, useState } from "react"
 import { AiOutlineProfile } from "react-icons/ai"
 import { useNavigate } from "react-router-dom"
 import BarLoader from "react-spinners/BarLoader"
-import { PerformanceModal } from "../../../components/primaryUser/PerformanceModal"
-import { StaticSidebar } from "../../../components/primaryUser/StaticSidebar"
 import { CardSkeletonLoader } from "../../../components/common/CardSkeletonLoader"
 import CurrentDate from "../../../components/common/CurrentDate"
-import {
-  Eye,
-  Phone,
-  Mail,
-  Settings,
-  MessageSquareText,
-  User,
-  Calendar,
-  Clock,
-  UserPlus,
-  UserCheck,
-  IndianRupee,
-  BellRing,
-  History,
-  ChevronDown,
-  ChevronRight,
-  X
-} from "lucide-react"
-import AdminHeader from "../../../header/AdminHeader"
-import StaffHeader from "../../../header/StaffHeader"
 const TaskAnalysis = () => {
   const navigate = useNavigate()
   const [gridList, setgridList] = useState([])
   const [loggedUser, setLoggedUser] = useState(null)
-  const [loggedUserBranches, setLoggeduserBranches] = useState([])
   const [selectedCompanyBranch, setSelectedCompanyBranch] = useState(null)
-  const [selectedCategory, setselectedCategory] = useState(null)
-  const [selectedDatapopup, setselectedDataPopup] = useState({})
-const now=new Date()
-  const [selectedYear, setSelectedYear] = useState(String(now.getFullYear()))
-  const [periodMode, setperiodMode] = useState("all")
-  const [targetData, settargetData] = useState([])
-  console.log(targetData)
-  const [openModal, setOpenModal] = useState(false)
-  const [productlist, setproductList] = useState([])
-  const [activeUserId, setActiveUserId] = useState(null)
-  const [achievedproducts, setacheivedProducts] = useState([])
-  const [selectedPeriod, setselectedPeriod] = useState("")
-  const [selectedUserName, setselecteduserName] = useState(null)
   const { data: analysisleads, loading } = UseFetch(
     selectedCompanyBranch &&
-      `/lead/getalltaskAnalysisLeads?selectedBranch=${selectedCompanyBranch}`
+      `/lead/getalltaskAnalysisLeads?selectedBranch=${selectedCompanyBranch}&mode=summary`
   )
-  const { data: branchProduct } = UseFetch(
-    `/product/getallbranchProduct?branch=${selectedCompanyBranch}`
-  )
-  const { data: branches } = UseFetch("/branch/getBranch")
   useEffect(() => {
-    const userData = localStorage.getItem("user")
-    const user = JSON.parse(userData)
-    setLoggedUser(user)
+    try {
+      const user = JSON.parse(localStorage.getItem("user") || "null")
+      setLoggedUser(user)
+      setSelectedCompanyBranch(user?.selected?.[0]?.branch_id || null)
+    } catch {
+      setLoggedUser(null)
+    }
   }, [])
- useEffect(() => {
-    if (selectedCategory) {
-      console.log("jj")
-      const Datas = targetData?.userWiseResults
-
-      const filteredList = branchProduct
-        .filter(
-          (item) =>
-            item.selected?.some(
-              (selectedItem) =>
-                String(selectedItem.category_id) ===
-                String(selectedCategory?.Id)
-            ) || String(item.category_id) === String(selectedCategory?.Id)
-        )
-        .map((item) => item.productName || item.serviceName)
-      console.log(filteredList)
-      setproductList(filteredList)
-      console.log("J")
-      console.log(targetData)
-     
-      console.log("hhh")
-
-      console.log(Datas)
-      console.log("hhhh")
-
-      const filteredselectedCategory = Datas.flatMap(
-        (user) => user.categories || []
-      ).filter((item) => item.categoryId === selectedCategory?.Id)
-console.log(filteredselectedCategory)
-      console.log("Hh")
-      const summary = filteredselectedCategory.reduce(
-        (acc, cur) => {
-          acc.target += Number(cur.target || 0)
-          acc.achieved += Number(cur.achieved || 0)
-          acc.balance += Number(cur.balance || 0)
-          return acc
-        },
-        { target: 0, achieved: 0, balance: 0 }
-      )
-      console.log("hhh")
-      setselectedDataPopup(summary)
-      console.log(filteredselectedCategory && filteredselectedCategory.length)
-      if (filteredselectedCategory && filteredselectedCategory.length) {
-console.log("hh")
-console.log(filteredselectedCategory)
-        setacheivedProducts((prev) => [
-          ...prev,
-          ...filteredselectedCategory.flatMap((item) =>
-            (item?.products || []).map((product) => ({
-              productname: product.name,
-              amount: product.achieved
-            }))
-          )
-        ])
-      } else {
-        setacheivedProducts([])
-      }
-    }
-  }, [targetData])
-  console.log("h")
   useEffect(() => {
-    if (loggedUser && branches && branches.length > 0) {
-      if (loggedUser.role === "Admin") {
-        const isselctedArray = loggedUser?.selected
-        if (isselctedArray) {
-          const loggeduserBranches = loggedUser.selected.map((item) => {
-            return { value: item.branch_id, label: item.branchName }
-          })
-          setLoggeduserBranches(loggeduserBranches)
-          setSelectedCompanyBranch(loggeduserBranches[0].value)
-        } else {
-          const loggeduserBranches = branches.map((item) => {
-            return { value: item._id, label: item.branchName }
-          })
-          setLoggeduserBranches(loggeduserBranches)
-          setSelectedCompanyBranch(loggeduserBranches[0].value)
-        }
-      } else {
-        const loggeduserBranches = loggedUser.selected.map((item) => {
-          return { value: item.branch_id, label: item.branchName }
-        })
-        setLoggeduserBranches(loggeduserBranches)
-        setSelectedCompanyBranch(loggeduserBranches[0].value)
-      }
+    if (!Array.isArray(analysisleads)) {
+      setgridList([])
+      return
     }
-  }, [loggedUser, branches])
-  console.log("a")
-  useEffect(() => {
-    if (analysisleads && analysisleads.length > 0) {
-      const a = analysisleads.map((item) => item.leadId)
-      console.log(a)
-      const taskByList = analysisleads.reduce((acc, lead) => {
-        const logs = lead.activityLog
-        if (logs.length === 0) return acc
-
-        logs.forEach((log) => {
-          // Only include logs that are not closed and have a taskTo field
-          if (
-            log.taskId &&
-            (log.taskClosed === false || log.followupClosed === false) &&
-            log.taskClosed !== true &&
-            log.followupClosed !== true &&
-            log?.allocatedClosed === false &&
-            (!("allocationlist" in log) || log.allocationlist === false)
-          ) {
-            console.log(log.taskId.taskName)
-            console.log(log.taskClosed)
-            console.log(lead.leadId, log.taskId)
-            acc[log.taskId.taskName] = (acc[log.taskId.taskName] || 0) + 1
-          }
-        })
-
-        return acc
-      }, {})
-      // Convert to array of objects with label and value
-      const taskByCountArray = Object.entries(taskByList).map(
-        ([label, value]) => ({
-          label,
-          value
-        })
-      )
-      setgridList(taskByCountArray)
-    }
+    setgridList(analysisleads)
   }, [analysisleads])
-  const handleMoreClick = (id, name) => {
+  /* const handleMoreClick = (id, name) => {
     const Datas = targetData?.userWiseResults
-    console.log(id)
-    console.log(name)
-    console.log("hh")
-    const filteredList = branchProduct
+    const filteredList = (branchProduct || [])
       .filter(
         (item) =>
           item.selected?.some(
@@ -196,18 +40,9 @@ console.log(filteredselectedCategory)
           ) || String(item.category_id) === String(id)
       )
       .map((item) => item.productName || item.serviceName)
-    console.log(filteredList)
     setproductList(filteredList)
     setselectedCategory({ Id: id, categoryName: name })
-    console.log("J")
-    console.log(targetData)
-    console.log(loggedUser?._id)
    
-    console.log("hhh")
-
-    console.log(Datas)
-    console.log("hhhh")
-    console.log(id)
     // const filteredselectedCategory =
     //   filteredloggedUserItem[0].categories.filter(
     //     (item) => item.categoryId === id
@@ -215,7 +50,6 @@ console.log(filteredselectedCategory)
     const filteredselectedCategory = Datas.flatMap(
       (user) => user.categories || []
     ).filter((item) => item.categoryId === id)
-    console.log("Hh")
     const summary = filteredselectedCategory.reduce(
       (acc, cur) => {
         acc.target += Number(cur.target || 0)
@@ -225,9 +59,7 @@ console.log(filteredselectedCategory)
       },
       { target: 0, achieved: 0, balance: 0 }
     )
-    console.log("hhh")
     setselectedDataPopup(summary)
-    console.log(filteredselectedCategory && filteredselectedCategory.length)
     if (filteredselectedCategory && filteredselectedCategory.length) {
       setacheivedProducts((prev) => [
         ...prev,
@@ -243,6 +75,7 @@ console.log(filteredselectedCategory)
     }
     setOpenModal(true)
   }
+  */
   const handleSelectedUser = (category, userId, userName) => {
 setActiveUserId(userId)
     setselecteduserName(userName)
@@ -289,68 +122,8 @@ setActiveUserId(userId)
   }
   return (
     <div className=" h-full bg-[#ADD8E6] overflow-hidden">
-      <div className="flex h-full flex-row">
-        <StaticSidebar
-          handleMoreClick={handleMoreClick}
-          selectedCompanyBranch={selectedCompanyBranch}
-          setselectedCompanyBranch={setSelectedCompanyBranch}
-          parenttargetData={settargetData}
-          parentperiodmode={periodMode}
-          parentyear={selectedYear}
-          setselectedPeriod={setselectedPeriod}
-        />
-        <div className="flex flex-1 flex-col overflow-hidden ">
-          <header className="flex items-center justify-between bg-[#ADD8E6]">
-            {loggedUser?.role?.toLowerCase() === "admin" ? (
-              <AdminHeader hide={true}/>
-            ) : (
-              <StaffHeader hide={true} />
-            )}
-
-            <div className="flex items-center gap-1.5   pr-3 h-full">
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <Mail size={15} strokeWidth={2.2} />
-              </button>
-              <div className="relative">
-                <button className="rounded-full p-1.5 transition bg-slate-100">
-                  <MessageSquareText size={15} strokeWidth={2.2} />
-                </button>
-                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-red-500" />
-              </div>
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <Settings size={15} strokeWidth={2.2} />
-              </button>
-              {/* <button className="rounded-full p-1.5 transition bg-slate-100">
-                <User size={15} strokeWidth={2.2} />
-              </button> */}
-
-              <div className="relative">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setShowUserMenu((prev) => !prev)
-                  }}
-                  className="rounded-full p-1.5 transition bg-slate-100"
-                >
-                  <User size={15} strokeWidth={2.2} />
-                </button>
-
-                {/* {showUserMenu && (
-                  <div
-                    onClick={(e) => e.stopPropagation()} 
-                    className="absolute right-0 mt-2 w-32 bg-white border border-slate-200 rounded-md shadow-lg z-50"
-                  >
-                    <button
-                      onClick={handleLogout}
-                      className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
-                    >
-                      Logout
-                    </button>
-                  </div>
-                )} */}
-              </div>
-            </div>
-          </header>
+      <div className="flex h-full flex-col overflow-hidden">
+        <div className="flex flex-1 flex-col overflow-hidden">
           {loading && (
             <BarLoader
               cssOverride={{ width: "100%", height: "4px" }} // Tailwind's `h-4` corresponds to `16px`
@@ -426,54 +199,8 @@ setActiveUserId(userId)
               )}
             </div>
           </div>
-        </div>
-        <PerformanceModal
-          modalOpen={openModal}
-          splitType={targetData?.selectedMeasurementType}
-          selectedperiod={selectedPeriod}
-          allperiods={targetData?.periods}
-          onselectedPeriodChange={(val, val2) => {
-            setSelectedMonth(val2)
-            setselectedPeriod(val)
-          }}
-          onMonthChange={(val) => {
-            setacheivedProducts([])
-            setselectedDataPopup([])
-            setperiodMode(val)
- setselecteduserName(null)
-          }}
-          onYearChange={(val) => {
-            setacheivedProducts([])
-            setselectedDataPopup([])
-            setSelectedYear(val)
- setselecteduserName(null)
-          }}
-          productlist={productlist}
-          onClose={() => {
-            setselecteduserName(null)
-            setacheivedProducts([])
-            setOpenModal(false)
- setActiveUserId(null)
-          }}
-          selectedMonth={periodMode}
-          selectedYear={selectedYear}
-          summary={{
-            target: selectedDatapopup?.target,
-            achieved: selectedDatapopup?.achieved,
-            balance:
-              selectedDatapopup?.achieved > selectedDatapopup?.target
-                ? 0
-                : selectedDatapopup?.balance
-          }}
-          products={achievedproducts}
-          targetData={targetData?.userWiseResults}
-          loggedUser={loggedUser}
-          selectedUser={selectedUserName}
-          category={selectedCategory}
-          handleSelectedUser={handleSelectedUser}
- activeUserId={activeUserId}
-        />
       </div>
+    </div>
     </div>
   )
 }

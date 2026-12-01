@@ -7478,6 +7478,20 @@ export const UpdateUserandAdmin = async (req, res) => {
       return res.status(404).json({ message: "Not found" })
     }
 
+    if (Object.hasOwn(editableUserData, "attendanceId")) {
+      const attendanceId = Number(editableUserData.attendanceId)
+      if (!Number.isInteger(attendanceId) || attendanceId < 1) {
+        return res.status(400).json({ message: "Attendance ID must be a positive whole number" })
+      }
+      if (String(updatedUser.attendanceId) !== String(attendanceId)) {
+        const duplicate = await Staff.exists({ _id: { $ne: updatedUser._id }, attendanceId })
+        if (duplicate) {
+          return res.status(409).json({ message: `Attendance ID ${attendanceId} is already assigned to another staff member` })
+        }
+      }
+      updateQuery.$set.attendanceId = attendanceId
+    }
+
     Object.assign(updatedUser, updateQuery.$set)
 
     // Do not assign an already-hashed password to this document: its

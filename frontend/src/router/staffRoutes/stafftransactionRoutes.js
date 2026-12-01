@@ -23,7 +23,7 @@ import { components } from "react-select"
 const stafftransactionsRoutes = [
   { path: "/staff/transaction/lead", component: LeadRegister },
   { path: "/staff/transaction/multiple-leads", component: MultipleLeadCreation },
-{path:"/staff/transaction/lead/leadClosed",component:LeadClosed},
+  { path: "/staff/transaction/lead/leadClosed", component: LeadClosed },
   { path: "/staff/transaction/call-registration", component: CallRegistration },
   { path: "/staff/transaction/leave-application", component: LeaveApplication },
   {
@@ -38,11 +38,11 @@ const stafftransactionsRoutes = [
   { path: "/staff/transaction/lead/leadFollowUp", component: LeadFollowUp },
   { path: "/staff/transaction/lead/leadTask", component: LeadTask },
   { path: "/staff/transaction/lead/lostLeads", component: LostLeads },
-{path:"/staff/transaction/lead/closed-leads",component:ClosedLeads},
+  { path: "/staff/transaction/lead/closed-leads", component: ClosedLeads },
   { path: "/staff/transaction/lead/leadReallocation", component: Reallocation },
   { path: "/staff/transaction/lead/reallocationTable/:label", component: ReallocationTable },
   { path: "/staff/transaction/lead/collectionUpdate", component: CollectionUpdate },
-{path:"/staff/transaction/lead/verifiedCollections",component:VerifiedCollections}
+  { path: "/staff/transaction/lead/verifiedCollections", component: VerifiedCollections }
 
 ]
 
