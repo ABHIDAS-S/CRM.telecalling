@@ -350,7 +350,10 @@ export default function ResearchandDevelopement() {
   }, [])
 
   const scopedWorkItems = workItems.filter((item) => {
-    if (!isInSelectedPeriod(item, month, year)) return false
+    // Active work must remain actionable regardless of when it was allocated.
+    // The month/year selector is only meaningful for completed work, where it
+    // filters by the completion date for historical reporting.
+    if (item.status === "Completed" && !isInSelectedPeriod(item, month, year)) return false
 
     // New leads are unallocated, so they do not belong to a particular
     // developer yet. Keep them visible (and counted) in both lead scopes.
