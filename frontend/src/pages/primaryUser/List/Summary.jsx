@@ -122,6 +122,7 @@ const [selectedCompanyBranch,setselectedCompanyBranch]=useState(null)
   const [summaryPage, setSummaryPage] = useState(1)
   const [hasMoreSummaryPages, setHasMoreSummaryPages] = useState(true)
   const summaryLoadMoreRef = useRef(null)
+  const staffCallCacheRef = useRef(new Map())
   const [selectedUserName, setselecteduserName] = useState(null)
   const [selectedCategory, setselectedCategory] = useState(null)
   const [selectedDatapopup, setselectedDataPopup] = useState({})
@@ -361,6 +362,13 @@ console.log(filteredselectedCategory)
 
     const loadStaffDetails = async () => {
       setStaffDetailsLoading(true)
+      const cacheKey = `${selectedUser._id}:${toApiDate(dates.startDate)}:${toApiDate(dates.endDate)}`
+      const cached = staffCallCacheRef.current.get(cacheKey)
+      if (cached && Date.now() - cached.createdAt < 120000) {
+        setIndividualCallList(cached.data)
+        setStaffDetailsLoading(false)
+        return
+      }
       setIndividualCallList([])
       try {
         const response = await api.get("/auth/staffcallList", {
@@ -370,7 +378,12 @@ console.log(filteredselectedCategory)
             staffId: selectedUser._id
           }
         })
-        setIndividualCallList(response.data?.data || [])
+        const data = response.data?.data || []
+        staffCallCacheRef.current.set(cacheKey, { data, createdAt: Date.now() })
+        if (staffCallCacheRef.current.size > 20) {
+          staffCallCacheRef.current.delete(staffCallCacheRef.current.keys().next().value)
+        }
+        setIndividualCallList(data)
       } catch (error) {
         console.error("Error fetching staff call details:", error)
         setIndividualCallList([])

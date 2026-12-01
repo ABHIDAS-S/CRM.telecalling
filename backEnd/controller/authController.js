@@ -12597,121 +12597,71 @@ export const GetindividualStaffCall = async (req, res) => {
     if (!startDate) {
       return res.status(400).json({ message: "startDate is required" });
     }
-    // Step 1: Aggregate call registrations after filtering by date
+    // Match the selected staff member before expanding nested arrays so MongoDB
+    // can use the attendedBy.callerId index on busy customer collections.
     const calls = await CallRegistration.aggregate([
       {
         $match: {
-          callregistration: { $exists: true, $ne: [] }, // Ensure callregistration exists and is not empty
+          callregistration: { $exists: true, $ne: [] },
           ...(staffObjectId
             ? { "callregistration.formdata.attendedBy.callerId": staffObjectId }
             : {})
         }
       },
+      { $unwind: "$callregistration" },
+      { $unwind: "$callregistration.formdata.attendedBy" },
       {
         $match: {
-          "callregistration.formdata.attendedBy": { $type: "array" }
+          ...(staffObjectId ? { "callregistration.formdata.attendedBy.callerId": staffObjectId } : {}),
+          "callregistration.formdata.attendedBy.calldate": { $exists: true, $nin: [null, ""] },
         }
       },
-
       {
-        $addFields: {
-          // Filter callregistration array to include only those with attendedBy matching the date range
-          callregistration: {
-            $filter: {
-              input: "$callregistration", // Iterate through callregistration array
-              as: "call",
-              cond: {
-                $gt: [
-                  {
-                    // Check if any attendedBy.calldate matches the date range
-                    $size: {
-                      $filter: {
-                        input: {
-                          $filter: {
-                            input: { $ifNull: ["$$call.formdata.attendedBy", []] },
-                            as: "att",
-                            cond: { $eq: [{ $type: "$$att" }, "object"] } // only include objects
-                          }
-                        },
-                        // input: { $ifNull: ["$$call.formdata.attendedBy", []] }, // Handle empty attendedBy array
-                        as: "attendee",
-                        cond: {
-                          $and: [
-                            ...(staffObjectId
-                              ? [{ $in: [staffObjectId, { $ifNull: ["$$call.formdata.attendedBy.callerId", []] }] }]
-                              : []),
-                            ...(staffObjectId
-                              ? [{ $eq: ["$$attendee.callerId", staffObjectId] }]
-                              : []),
-                            { $ne: ["$$attendee.calldate", null] },
-                            { $ne: ["$$attendee.calldate", ""] },
-                            { $in: [{ $type: "$$attendee.calldate" }, ["string", "date"]] },
-                            {
-                              $gte: [
-                                {
-                                  $toDate: {
-                                    $cond: {
-                                      if: { $isArray: "$$attendee.calldate" },
-                                      then: { $arrayElemAt: ["$$attendee.calldate", 0] },
-                                      else: "$$attendee.calldate"
-                                    }
-                                  }
-                                },
-                                start
-                              ]
-                            },
-                            {
-                              $lte: [
-                                {
-                                  $toDate: {
-                                    $cond: {
-                                      if: { $isArray: "$$attendee.calldate" },
-                                      then: { $arrayElemAt: ["$$attendee.calldate", 0] },
-                                      else: "$$attendee.calldate"
-                                    }
-                                  }
-                                },
-                                end
-                              ]
-                            }
-                          ]
-                        }
-
-                      }
-                    }
-                  },
-                  0
-                ]
-              }
+        $set: {
+          attendanceDate: {
+            $convert: {
+              input: {
+                $cond: {
+                  if: { $isArray: "$callregistration.formdata.attendedBy.calldate" },
+                  then: { $arrayElemAt: ["$callregistration.formdata.attendedBy.calldate", 0] },
+                  else: "$callregistration.formdata.attendedBy.calldate",
+                }
+              },
+              to: "date",
+              onError: null,
+              onNull: null,
             }
           }
         }
       },
-
+      { $match: { attendanceDate: { $gte: start, $lte: end } } },
       {
-        $match: {
-          // Ensure callregistration array still contains at least one element after filtering
-          callregistration: { $ne: [] }
+        $project: {
+          customerid: 1,
+          customerName: 1,
+          "callregistration._id": 1,
+          "callregistration.product": 1,
+          "callregistration.license": 1,
+          "callregistration.timedata.startTime": 1,
+          "callregistration.timedata.endTime": 1,
+          "callregistration.timedata.token": 1,
+          "callregistration.formdata.incomingNumber": 1,
+          "callregistration.formdata.description": 1,
+          "callregistration.formdata.solution": 1,
+          "callregistration.formdata.status": 1,
+          "callregistration.formdata.completedBy": 1,
         }
       },
-      // Lookup for product details (and directly enrich the existing product field)
       {
         $lookup: {
           from: "products",
           localField: "callregistration.product",
           foreignField: "_id",
-          as: "productDetails" // We temporarily store product details here
+          pipeline: [{ $project: { productName: 1 } }],
+          as: "productDetails"
         }
       },
-
     ])
-
-
-    // Step 2: Populate customerid only (can't populate inside aggregated arrays directly)
-    const customerIds = calls.map((c) => c.customerid);
-    const customers = await Customer.find({ _id: { $in: customerIds } }).select("customerName");
-    const customerMap = Object.fromEntries(customers.map((c) => [c._id.toString(), c.customerName]));
-
 
     const [selectedStaff, selectedAdmin] = staffObjectId
       ? await Promise.all([
@@ -12721,25 +12671,30 @@ export const GetindividualStaffCall = async (req, res) => {
       : [null, null];
     const selectedStaffName = selectedStaff?.name || selectedStaff?.username || selectedStaff?.fullName || selectedAdmin?.name || selectedAdmin?.username || selectedAdmin?.fullName || "Unknown";
 
-    // Return only the fields used by the staff-call modal. Full registration
-    // objects made a one-year detail request several megabytes in size.
+    // Return only the fields used by the staff-call modal. Each document now
+    // contains one matching registration, avoiding repeated client filtering.
     const transformedCalls = calls.map((call) => {
-      const updatedRegs = call.callregistration.map((reg) => {
-        const completed = Array.isArray(reg.formdata?.completedBy)
-          ? reg.formdata.completedBy.map((c) => ({
-            callerId: c.callerId?.toString() === staffObjectId?.toString()
-              ? selectedStaffName
-              : "Other",
-          }))
-          : [];
+      const reg = call.callregistration
+      const completed = Array.isArray(reg.formdata?.completedBy)
+        ? reg.formdata.completedBy.map((c) => ({
+          callerId: c.callerId?.toString() === staffObjectId?.toString()
+            ? selectedStaffName
+            : "Other",
+        }))
+        : []
 
-        return {
+      return {
+        _id: call._id,
+        customerName: call.customerName || "Unknown",
+        customerid: call.customerid,
+        productDetails: call.productDetails.map((product) => ({ productName: product.productName })),
+        callregistration: [{
           _id: reg._id,
           license: reg.license,
           timedata: {
             startTime: reg.timedata?.startTime,
             endTime: reg.timedata?.endTime,
-            token: reg.timedata?.token
+            token: reg.timedata?.token,
           },
           formdata: {
             incomingNumber: reg.formdata?.incomingNumber,
@@ -12749,15 +12704,7 @@ export const GetindividualStaffCall = async (req, res) => {
             attendedBy: [{ callerId: selectedStaffName }],
             completedBy: completed,
           },
-        };
-      });
-
-      return {
-        _id: call._id,
-        customerName: customerMap[call.customerid.toString()] || call.customerName || "Unknown",
-        customerid: customerMap[call.customerid.toString()] || "Unknown",
-        productDetails: call.productDetails.map((product) => ({ productName: product.productName })),
-        callregistration: updatedRegs,
+        }],
       };
     });
     return res.status(200).json({

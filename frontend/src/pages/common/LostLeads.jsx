@@ -1,6 +1,4 @@
-import React, { forwardRef, useEffect, useState } from "react"
-import DatePicker from "react-datepicker"
-import "react-datepicker/dist/react-datepicker.css"
+import React, { useEffect, useState } from "react"
 import UseFetch from "../../hooks/useFetch"
 import { useNavigate } from "react-router-dom"
 import { useLocation } from "react-router-dom"
@@ -31,6 +29,7 @@ import AdminHeader from "../../header/AdminHeader"
 import StaffHeader from "../../header/StaffHeader"
 import { StaticSidebar } from "../../components/primaryUser/StaticSidebar"
 import { PerformanceModal } from "../../components/primaryUser/PerformanceModal"
+import MyDatePicker from "../../components/common/MyDatePicker"
 
 const formatDateForRequest = (date) => {
   const year = date.getFullYear()
@@ -38,21 +37,6 @@ const formatDateForRequest = (date) => {
   const day = String(date.getDate()).padStart(2, "0")
   return `${year}-${month}-${day}`
 }
-
-const CalendarDateInput = forwardRef(({ value, onClick, ariaLabel }, ref) => (
-  <button
-    ref={ref}
-    type="button"
-    onClick={onClick}
-    aria-label={ariaLabel}
-    className="flex min-w-[125px] items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-left text-xs font-medium text-slate-700 shadow-sm transition hover:border-blue-300 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"
-  >
-    <Calendar className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />
-    <span className="whitespace-nowrap">{value}</span>
-  </button>
-))
-
-CalendarDateInput.displayName = "CalendarDateInput"
 
 const EmptyLostLeads = ({ startDate, endDate }) => (
   <div className="flex min-h-[380px] items-center justify-center bg-slate-50/70 p-6">
@@ -741,39 +725,13 @@ leadsToGroup.forEach((lead) => {
                 ))}
               </select> */}
 
-              <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
-                <DatePicker
-                  selected={lostDateRange.startDate}
-                  onChange={(date) => {
-                    if (!date) return
-                    setLostDateRange((current) => ({
-                      startDate: date,
-                      endDate: date > current.endDate ? date : current.endDate
-                    }))
-                  }}
-                  maxDate={lostDateRange.endDate}
-                  dateFormat="dd MMM yyyy"
-                  ariaLabel="Lost leads start date"
-                  customInput={<CalendarDateInput ariaLabel="Open lost leads start date calendar" />}
-                  calendarClassName="!rounded-xl !border-slate-200 !font-sans !shadow-xl"
-                  popperPlacement="bottom-end"
-                />
-                <span className="text-xs font-medium text-slate-400">to</span>
-                <DatePicker
-                  selected={lostDateRange.endDate}
-                  onChange={(date) => {
-                    if (!date) return
-                    setLostDateRange((current) => ({
-                      startDate: date < current.startDate ? date : current.startDate,
-                      endDate: date
-                    }))
-                  }}
-                  minDate={lostDateRange.startDate}
-                  dateFormat="dd MMM yyyy"
-                  ariaLabel="Lost leads end date"
-                  customInput={<CalendarDateInput ariaLabel="Open lost leads end date calendar" />}
-                  calendarClassName="!rounded-xl !border-slate-200 !font-sans !shadow-xl"
-                  popperPlacement="bottom-end"
+              <div className="min-w-[17rem]">
+                <MyDatePicker
+                  setDates={setLostDateRange}
+                  dates={lostDateRange}
+                  compact
+                  inlineOnMobile
+                  paymentHistoryStyle
                 />
               </div>
               <button

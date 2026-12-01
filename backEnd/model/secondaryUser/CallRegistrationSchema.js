@@ -55,6 +55,7 @@ CallRegistrationSchema.index({ "callregistration.product": 1 });
 CallRegistrationSchema.index({ "callregistration.branchName": 1 });
 CallRegistrationSchema.index({ "callregistration.formdata.status": 1 });
 CallRegistrationSchema.index({ "callregistration.formdata.attendedBy": 1 });
+CallRegistrationSchema.index({ "callregistration.formdata.attendedBy.callerId": 1 });
 CallRegistrationSchema.index({ "callregistration.formdata.completedBy": 1 });
 CallRegistrationSchema.index({ "callregistration.timedata.startTime": 1 });
 CallRegistrationSchema.index({ "callregistration.formdata.attendedBy.calldate": 1 });
