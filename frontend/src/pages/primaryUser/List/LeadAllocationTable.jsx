@@ -236,7 +236,8 @@ console.log(leadPendinglist)
   const getgroupingData = (data) => {
     const groupedLeads = {}
     let grandTotal = 0
-    data.forEach((lead) => {
+    // Zero-amount leads are assigned and managed exclusively from Reallocation.
+    data.filter((lead) => lead?.isZeroAmountLead !== true).forEach((lead) => {
       const leadBy = lead?.leadBy?.name
       const amount = lead?.netAmount || 0
       grandTotal += amount
@@ -251,13 +252,16 @@ groupedLeads
   }
   useEffect(() => {
     if (leadPendinglist) {
-      getgroupingData(leadPendinglist)
+      const allocationLeads = leadPendinglist.filter(
+        (lead) => lead?.isZeroAmountLead !== true
+      )
+      getgroupingData(allocationLeads)
 
       if (status === "Approved") {
         const selectedAllocations = {}
         const allocationTypes = {}
 
-        leadPendinglist.forEach((item) => {
+        allocationLeads.forEach((item) => {
           allocationTypes[item._id] = item.allocationType
 
           if (item.allocatedTo?._id) {

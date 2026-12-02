@@ -28,6 +28,15 @@ import {
   ChevronRight,
   X
 } from "lucide-react"
+
+const toApiDate = (value) => {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+    date.getDate()
+  ).padStart(2, "0")}`
+}
+
 export default function SalesFunnel() {
 const reduxselectedBranch=useSelector((branch)=>branch.companyBranch.selectedBranch)
 console.log(reduxselectedBranch)
@@ -64,11 +73,19 @@ const now=new Date()
   console.log(date.endDate)
   console.log(filterRange.firstDay)
   console.log(filterRange.lastDay)
+  const funnelStartDate = toApiDate(filterRange.startDate || filterRange.firstDay)
+  const funnelEndDate = toApiDate(filterRange.endDate || filterRange.lastDay)
   const { data: salesfunnel } = UseFetch(
-    filterRange.firstDay &&
-      filterRange.lastDay &&
-reduxselectedBranch&&
-      `/lead/getsalesfunnels?startDate=${filterRange.firstDay}&endDate=${filterRange.lastDay}&selectedBranch=${reduxselectedBranch}`
+    funnelStartDate &&
+      funnelEndDate &&
+      reduxselectedBranch &&
+      `/lead/getsalesfunnels?startDate=${funnelStartDate}&endDate=${funnelEndDate}&selectedBranch=${reduxselectedBranch}&ownLead=false`
+  )
+  const { data: followupSummary } = UseFetch(
+    funnelStartDate &&
+      funnelEndDate &&
+      reduxselectedBranch &&
+      `/lead/getfollowupsummaryReport?branchId=${reduxselectedBranch}&startDate=${funnelStartDate}&endDate=${funnelEndDate}`
   )
  useEffect(() => {
     if (selectedCategory) {
@@ -169,11 +186,53 @@ console.log(filteredselectedCategory)
   }, [])
 
   useEffect(() => {
-    if (salesfunnel) {
-      console.log(salesfunnel)
-      setData(salesfunnel)
+    if (!Array.isArray(salesfunnel) || !Array.isArray(followupSummary)) {
+      return
     }
-  }, [salesfunnel])
+
+    // This admin report always shows every staff member in the selected
+    // branch. "New Leads" follows the dashboard definition: never followed up.
+    const newLeadMetric = followupSummary.reduce(
+      (summary, item) => ({
+        count: summary.count + Number(item?.neverFollowup || 0),
+        amount: summary.amount + Number(item?.neverFollowupAmount || 0)
+      }),
+      { count: 0, amount: 0 }
+    )
+    const newLeadCount = newLeadMetric.count
+    const newLeadAmount = newLeadMetric.amount
+
+    const stageMap = salesfunnel.reduce((stages, stage) => {
+      stages[stage?.stage] = stage
+      return stages
+    }, {})
+
+    setData(
+      ["New Leads", "Contacted", "System Study", "Lost", "Converted"].map(
+        (stage) => {
+          const source = stageMap[stage] || {}
+          const count = stage === "New Leads"
+            ? newLeadCount
+            : Math.max(Number(source.count) || 0, 0)
+          const value = stage === "New Leads"
+            ? newLeadAmount
+            : Math.max(Number(source.value) || 0, 0)
+
+          return {
+            stage,
+            count,
+            value,
+            conversion:
+              stage === "Contacted"
+                ? newLeadCount > 0
+                  ? `${((count / newLeadCount) * 100).toFixed(1)}%`
+                  : "0%"
+                : source.conversion || "0%"
+          }
+        }
+      )
+    )
+  }, [salesfunnel, followupSummary])
   console.log(date)
   console.log(data)
   const headersName = ["Stage", "Count", "Value", "Conversion %"]

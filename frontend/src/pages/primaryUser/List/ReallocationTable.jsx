@@ -273,7 +273,7 @@ const ReallocationTable = () => {
 
   const isDesiredTaskCompleted = (lead) => {
     const desiredTaskId = lead?.isZeroAmountLead
-      ? lead?.allocationType
+      ? lead?.allocationType || lead?.zeroAmountTask
       : lead?.lasttask?._id
 
     if (!desiredTaskId) return false
@@ -290,6 +290,26 @@ const ReallocationTable = () => {
           Boolean(activity?.taskCompletedAt))
       )
     })
+  }
+
+  const isZeroAmountTaskLocked = (lead) =>
+    Boolean(lead?.isZeroAmountLead) && !isDesiredTaskCompleted(lead)
+
+  const canCloseLead = (lead) => {
+    if (!lead?.isZeroAmountLead) return true
+
+    const itemTypes = (lead?.leadFor || []).map((item) =>
+      String(item?.productorservicetype || "").trim().toLowerCase()
+    )
+    const hasOnlyAdditionalServices =
+      itemTypes.length > 0 && itemTypes.every((type) => type === "additionalservice")
+    const hasOnlyEnhancedProducts =
+      itemTypes.length > 0 &&
+      itemTypes.every(
+        (type) => type === "enhancedservice" || type === "enhancedproduct"
+      )
+
+    return hasOnlyAdditionalServices || hasOnlyEnhancedProducts
   }
 
   const filterLeadsByLastTaskLabel = (leads, label, selectedStatus) => {
@@ -315,6 +335,9 @@ const ReallocationTable = () => {
       leadreallocation.forEach((lead) => {
         if (lead.firstStageFollowupReallocation) {
           next[lead._id] = lead.firstStageFollowupReallocation
+        }
+        if (lead.isZeroAmountLead && !isDesiredTaskCompleted(lead)) {
+          next[lead._id] = lead.allocationType || lead.zeroAmountTask
         }
       })
 
@@ -939,7 +962,7 @@ const ReallocationTable = () => {
                               value={(tasks || [])
                                 .map((task) => ({ value: task._id, label: task.taskName }))
                                 .find((option) => option.value === selectedAllocationType[item._id]) || null}
-                              isDisabled={Boolean(item.firstStageFollowupReallocation)}
+                              isDisabled={Boolean(item.firstStageFollowupReallocation) || isZeroAmountTaskLocked(item)}
                               onChange={(selectedOption) => {
                                 const selectedtask = tasks?.find((task) => task._id === selectedOption?.value)
                                 setselectedAllocationType((prev) => ({ ...prev, [item._id]: selectedOption?.value || "" }))
@@ -986,9 +1009,11 @@ const ReallocationTable = () => {
                               <button type="button" onClick={() => openLostLead(item)} className="rounded-md border border-rose-200 bg-rose-50 px-1.5 py-1 text-[10px] font-semibold text-rose-600 transition hover:bg-rose-100">
                                 Lost
                               </button>
-                              <button type="button" onClick={() => openLeadClosing(item)} className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10px] font-semibold text-slate-600 transition hover:bg-slate-100">
-                                Close
-                              </button>
+                              {canCloseLead(item) && (
+                                <button type="button" onClick={() => openLeadClosing(item)} className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10px] font-semibold text-slate-600 transition hover:bg-slate-100">
+                                  Close
+                                </button>
+                              )}
                             </div>
                           </td>
                           <td className="px-3 py-2 text-right">
@@ -1060,7 +1085,9 @@ const ReallocationTable = () => {
                           <td className="px-3 py-2 text-left">{item?.leadDate ? new Date(item.leadDate).toLocaleDateString() : "-"}</td>
                           <td className="px-3 py-2" />
                           <td className="px-3 py-2">
-                            <button type="button" onClick={() => openLeadClosing(item)} className="rounded-md border border-slate-300 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-700 transition hover:bg-slate-100">Close</button>
+                            {canCloseLead(item) && (
+                              <button type="button" onClick={() => openLeadClosing(item)} className="rounded-md border border-slate-300 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-700 transition hover:bg-slate-100">Close</button>
+                            )}
                           </td>
                           <td className="px-3 py-2" />
                         </tr>

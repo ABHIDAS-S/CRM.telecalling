@@ -10544,6 +10544,7 @@ export const GetallReallocatedLead = async (req, res) => {
         reallocatedTo: 1,
         followupClosed: 1,
         isZeroAmountLead: 1,
+        zeroAmountTask: 1,
         allocationType: 1,
         leadFor: 1,
         leadConfirmed: 1,
@@ -10583,7 +10584,7 @@ export const GetallReallocatedLead = async (req, res) => {
       }
 
       const reallocationTaskId = lead.isZeroAmountLead === true
-        ? lead.allocationType
+        ? lead.allocationType || lead.zeroAmountTask
         : lastActivity?.taskBy
 
       if (reallocationTaskId) {
@@ -10639,7 +10640,7 @@ export const GetallReallocatedLead = async (req, res) => {
       // when allocated to another user. Their configured allocation type is
       // therefore the authoritative Reallocation tile category.
       const reallocationTaskId = lead.isZeroAmountLead === true
-        ? lead.allocationType
+        ? lead.allocationType || lead.zeroAmountTask
         : lastActivity?.taskBy
       const firstStage = (lead.leadFor || [])
         .filter((item) => item.productorServicemodel === "Product")
@@ -10689,10 +10690,15 @@ export const GetallleadOwned = async (req, res) => {
 const getOptimizedAllocationLeads = async ({ status, branchObjectId }) => {
   const query =
     status === "Pending"
-      ? { leadBranch: branchObjectId, activityLog: { $size: 1 } }
+      ? {
+        leadBranch: branchObjectId,
+        activityLog: { $size: 1 },
+        isZeroAmountLead: { $ne: true },
+      }
       : {
         leadBranch: branchObjectId,
         reallocatedTo: false,
+        isZeroAmountLead: { $ne: true },
         leadLost: { $ne: true },
         leadClosed: { $ne: true },
         "activityLog.1": { $exists: true },
@@ -11536,7 +11542,7 @@ export const updateReallocation = async (req, res) => {
     // const branchObjectId = new mongoose.Types.ObjectId(selectedbranch)
     const { selectedItem, formData } = req.body;
     const currentLead = await LeadMaster.findById(selectedItem?._id)
-      .select("activityLog leadFor reallocatedTo followupClosed")
+      .select("activityLog leadFor reallocatedTo followupClosed isZeroAmountLead zeroAmountTask allocationType")
       .lean();
 
     if (!currentLead) {
@@ -11569,9 +11575,26 @@ export const updateReallocation = async (req, res) => {
       String(requiredFirstStage) !== codingAndQcTaskId &&
       String(latestActivity?.taskBy || "") === String(followupClosingTask?._id || "")
     );
+    const initialZeroAmountTaskId = currentLead.isZeroAmountLead
+      ? currentLead.zeroAmountTask
+      : null;
+    const hasCompletedInitialZeroAmountTask = initialZeroAmountTaskId &&
+      (currentLead.activityLog || []).some((log) => {
+        const isInitialTask =
+          String(log?.taskId || "") === String(initialZeroAmountTaskId) ||
+          String(log?.taskBy || "") === String(initialZeroAmountTaskId);
+        return isInitialTask &&
+          (log?.taskClosed === true ||
+            log?.taskStatus === "Completed" ||
+            Boolean(log?.taskCompletedAt));
+      });
+    // The direct task selected while creating a zero-amount lead is its first
+    // assignment and cannot be changed until that task is completed.
     const effectiveAllocationTypeId = mustUseFirstStage
       ? String(requiredFirstStage)
-      : allocationTypeId || allocationType;
+      : initialZeroAmountTaskId && !hasCompletedInitialZeroAmountTask
+        ? String(initialZeroAmountTaskId)
+        : allocationTypeId || allocationType;
     const effectiveAllocationTask = await Task.findById(effectiveAllocationTypeId)
       .select("_id taskName")
       .lean();
@@ -11580,9 +11603,9 @@ export const updateReallocation = async (req, res) => {
       return res.status(400).json({ message: "Invalid allocation type" });
     }
 
-    const effectiveAllocationName = mustUseFirstStage
-      ? effectiveAllocationTask.taskName
-      : allocationName;
+    // Use the validated task record, rather than a client-provided display
+    // name, so the activity log always remains in the same tile as its task.
+    const effectiveAllocationName = effectiveAllocationTask.taskName;
     const isCodingAndQcReallocation =
       String(effectiveAllocationTypeId) === codingAndQcTaskId;
     let allocatedToModel;
@@ -16626,7 +16649,20 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
 
     const match = {
       leadLost: { $ne: true },
-      activityLog: { $elemMatch: { followupClosed: true, taskTo: "followup" } }
+      // A standard Coding & QC lead enters after Follow-Up is closed. A
+      // zero-amount lead can be sent directly to Coding & QC at creation, so
+      // it has no Follow-Up row and must be admitted by its direct task.
+      $or: [
+        {
+          activityLog: {
+            $elemMatch: { followupClosed: true, taskTo: "followup" }
+          }
+        },
+        {
+          isZeroAmountLead: true,
+          zeroAmountTask: codingAndQcTaskId
+        }
+      ]
     };
 
     if (branchId) {
@@ -16685,7 +16721,15 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
       {
         $set: {
           isCodingAndQcAllocation: {
-            $eq: ["$allocationType", codingAndQcTaskId]
+            $or: [
+              { $eq: ["$allocationType", codingAndQcTaskId] },
+              {
+                $and: [
+                  { $eq: ["$isZeroAmountLead", true] },
+                  { $eq: ["$zeroAmountTask", codingAndQcTaskId] }
+                ]
+              }
+            ]
           }
         }
       },

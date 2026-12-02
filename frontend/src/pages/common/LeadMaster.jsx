@@ -573,6 +573,7 @@ function ProductDropdown({
   item,
   process,
   isReadOnly,
+  isZeroAmountLead,
   leadList,
   selectedleadlist,
   setSelectedLeadList,
@@ -754,10 +755,10 @@ function ProductDropdown({
       productorServiceId: prod._id,
       productorServiceName: prod.productName || prod.serviceName,
       itemType: prod.productName ? "Product" : "Service",
-      productPrice: prod.productPrice || 0,
+      productPrice: isZeroAmountLead ? 0 : prod.productPrice || 0,
       productorservicetype: prod?.productorservicetype,
-      hsn: igstRate || 0,
-      netAmount,
+      hsn: isZeroAmountLead ? 0 : igstRate || 0,
+      netAmount: isZeroAmountLead ? 0 : netAmount,
       company_id: branchdata?.[0]?.company_id || "",
       branch_id: branchdata?.[0]?.branch_id || "",
       actualHsn: igstRate,
@@ -1906,7 +1907,7 @@ console.log(originalCustomerTableData)
       if (!needsReset) return rows
       return rows.map((row) => ({ ...row, productPrice: 0, hsn: 0, netAmount: 0 }))
     })
-  }, [isZeroAmountLead, setValueMain])
+  }, [isZeroAmountLead, selectedleadlist, setValueMain])
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (
@@ -2958,6 +2959,13 @@ console.log(licenses)
   //   setValueMain("taxableAmount", calculatetaxableAmount())
   // }, [selectedleadlist])
   useEffect(() => {
+    if (isZeroAmountLead) {
+      setValueMain("taxableAmount", 0)
+      setValueMain("taxAmount", 0)
+      setValueMain("netAmount", 0)
+      return
+    }
+
     if (isHydratingExistingLeadRef.current) {
       // Wait for the fetched rows to reach the table. The discount field is
       // set in the same hydration pass and can otherwise run this effect
@@ -2986,7 +2994,7 @@ console.log(licenses)
     setValueMain("taxAmount", (taxAmount * discountFactor).toFixed(2))
     console.log(selectedleadlist)
     setValueMain("netAmount", discountedNetAmount.toFixed(2))
-  }, [selectedleadlist, discountAmount])
+  }, [selectedleadlist, discountAmount, isZeroAmountLead])
 
   useEffect(() => {
     console.log("hhh")
@@ -3814,6 +3822,17 @@ console.log(licenses)
   }
 
   const handlePriceChange = (index, newPrice) => {
+    if (isZeroAmountLead) {
+      setSelectedLeadList((prevList) =>
+        prevList.map((product, i) =>
+          i === index
+            ? { ...product, productPrice: 0, hsn: 0, netAmount: 0 }
+            : product
+        )
+      )
+      return
+    }
+
     setSelectedLeadList((prevList) =>
       prevList.map((product, i) => {
         if (i !== index) return product
@@ -3840,6 +3859,17 @@ console.log(licenses)
   }
 
   const handleHsnChange = (index, newHsn) => {
+    if (isZeroAmountLead) {
+      setSelectedLeadList((prevList) =>
+        prevList.map((product, i) =>
+          i === index
+            ? { ...product, productPrice: 0, hsn: 0, netAmount: 0 }
+            : product
+        )
+      )
+      return
+    }
+
     setSelectedLeadList((prevList) =>
       prevList.map((product, i) => {
         if (i !== index) return product
@@ -4168,6 +4198,7 @@ console.log(licenses)
   console.log(haveprimaryProduct)
   console.log(selectedleadlist)
   const validateSelectedLeadList = (selectedleadlist = []) => {
+    const requiresPositiveAmounts = !isZeroAmountLead
     const hasAdditionalService = selectedleadlist.some(
       (row) =>
         String(row?.productorservicetype || "").toLowerCase() ===
@@ -4226,12 +4257,12 @@ console.log(licenses)
         if (!row?.softwareTrade) {
           return `SoftwareTrade is required for ${row?.productName || row?.productorServiceName}`
         }
-        if (!(productPrice > 0)) {
+        if (requiresPositiveAmounts && !(productPrice > 0)) {
           console.log("hhh")
           return `Product price must be greater than 0 for ${row?.productName || row?.productorServiceName}`
         }
 
-        if (!(netAmount > 0)) {
+        if (requiresPositiveAmounts && !(netAmount > 0)) {
           return `Net amount is required for ${row?.productName || row?.productorServiceName}`
         }
       }
@@ -4249,12 +4280,12 @@ console.log(licenses)
         const hasAnyLicense = !!outerLicense || hasTaggedLicense
         console.log(!hasAdditionalService)
         console.log(!hasAdditionalService && !(productPrice > 0))
-        if (!hasAdditionalService && !(productPrice > 0)) {
+        if (requiresPositiveAmounts && !hasAdditionalService && !(productPrice > 0)) {
           console.log("jjjj")
           return `Product price must be greater than 0 for ${row?.productName}`
         }
 
-        if (!hasAdditionalService && !(netAmount > 0)) {
+        if (requiresPositiveAmounts && !hasAdditionalService && !(netAmount > 0)) {
           return `Net amount is required for  ${row?.productName || row?.productorServiceName}`
         }
         console.log(taggeddata)
@@ -4279,13 +4310,17 @@ console.log(licenses)
             //   console.log("hh")
             //   return `Lead amount is required for ${row?.productName || row?.productorServiceName} ${tag?.licensenumber},not less than 0`
             // }
-            if (Number(productAmount) <= 0 && !hasPrimaryProductInLead) {
+            if (
+              requiresPositiveAmounts &&
+              Number(productAmount) <= 0 &&
+              !hasPrimaryProductInLead
+            ) {
               console.log("hh")
               return `Lead amount is required for ${
                 row?.productName || row?.productorServiceName
               } (${tag?.licensenumber}). It must be greater than 0.`
             }
-            if (Number(nextDueAmount) <= 0) {
+            if (requiresPositiveAmounts && Number(nextDueAmount) <= 0) {
               console.log("hh")
               return `NextDueAmount is required for ${
                 row?.productName || row?.productorServiceName
@@ -6110,8 +6145,10 @@ convertexcel
                           isClosingFlow &&
                           hasPrimaryProductInLead &&
                           isAdditionalService
-                        const isAmountLocked = isReadOnly || lockAdditionalServicePricing
-                        const isTaxLocked = isReadOnly || lockAdditionalServicePricing
+                        const isAmountLocked =
+                          isReadOnly || lockAdditionalServicePricing || isZeroAmountLead
+                        const isTaxLocked =
+                          isReadOnly || lockAdditionalServicePricing || isZeroAmountLead
                         const isPrimaryProduct =
                           String(
                             item?.productorservicetype || ""
@@ -6139,6 +6176,7 @@ convertexcel
                                 item={item}
                                 process={process}
                                 isReadOnly={isReadOnly}
+                                isZeroAmountLead={isZeroAmountLead}
                                 leadList={leadList}
                                 selectedleadlist={selectedleadlist}
                                 setSelectedLeadList={setSelectedLeadList}
