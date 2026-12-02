@@ -5824,14 +5824,15 @@ export const Leadclosing = async (req, res) => {
       const inputTaxAmount = round2(data?.taxAmount || 0);
       const inputNetAmount = round2(data?.netAmount || 0);
 
+      // Enhanced services share the same lead-level discount calculation as
+      // primary products and additional services. They remain lead-only when
+      // the closing flow writes Customer Master data below.
       const grossAmount = round2(
-        leadData
-          .filter((item) => !isEnhancedService(item))
-          .reduce((sum, item) => sum + toNum(item?.netAmount, 0), 0)
+        leadData.reduce((sum, item) => sum + toNum(item?.netAmount, 0), 0)
       );
       const lastDiscountableItemIndex = leadData.reduce(
         (lastIndex, item, index) =>
-          isEnhancedService(item) ? lastIndex : index,
+          toNum(item?.netAmount, 0) > 0 ? index : lastIndex,
         -1
       );
 
@@ -5889,21 +5890,6 @@ export const Leadclosing = async (req, res) => {
         adjustedItems = leadData.map((item, index) => {
           const originalNetAmount = round2(item?.netAmount || 0);
           const originalProductPrice = round2(item?.productPrice || 0);
-
-          // Enhanced services are lead-only charges. Their saved amount and
-          // single selected license must not be redistributed by the primary
-          // product's closing discount.
-          if (isEnhancedService(item)) {
-            return {
-              item,
-              originalNetAmount,
-              finalNetAmount: originalNetAmount,
-              scaledProductPrice: originalProductPrice,
-              scaledTaxAmount: round2(
-                item?.taxAmount ?? originalNetAmount - originalProductPrice
-              ),
-            };
-          }
 
           const ratio = grossAmount > 0 ? originalNetAmount / grossAmount : 0;
 
@@ -7327,6 +7313,7 @@ export const UpdateLeadRegister = async (req, res) => {
         const taxAmount = scaledTaxAmount;
         const itemType = safeString(item?.productorservicetype).toLowerCase();
         const isAdditionalService = itemType === "additionalservice";
+        const isEnhancedService = itemType === "enhancedservice";
         const existingLeadItem = existingLeadFor.find(
           (existingItem) =>
             safeString(existingItem?.productorservicetype).toLowerCase() ===
@@ -7349,21 +7336,30 @@ export const UpdateLeadRegister = async (req, res) => {
 
           return round2(fallbackValue);
         };
-        const actualproductPrice = originalValue(
-          item?.actualproductPrice,
-          existingLeadItem?.actualproductPrice,
-          item?.productPrice
-        );
-        const actualNetAmount = originalValue(
-          item?.actualNetAmount,
-          existingLeadItem?.actualNetAmount,
-          item?.netAmount
-        );
-        const actualHsn = originalValue(
-          item?.actualHsn,
-          existingLeadItem?.actualHsn,
-          item?.hsn
-        );
+        // Enhanced services are lead-only rows. Unlike normal product rows,
+        // their `actual*` values must track the edited row rather than retain
+        // the values captured when the lead was first created.
+        const actualproductPrice = isEnhancedService
+          ? productPrice
+          : originalValue(
+            item?.actualproductPrice,
+            existingLeadItem?.actualproductPrice,
+            item?.productPrice
+          );
+        const actualNetAmount = isEnhancedService
+          ? netAmount
+          : originalValue(
+            item?.actualNetAmount,
+            existingLeadItem?.actualNetAmount,
+            item?.netAmount
+          );
+        const actualHsn = isEnhancedService
+          ? hsn
+          : originalValue(
+            item?.actualHsn,
+            existingLeadItem?.actualHsn,
+            item?.hsn
+          );
         const existingAdditionalService = isAdditionalService
           ? existingLeadFor.find(
             (existingItem) =>

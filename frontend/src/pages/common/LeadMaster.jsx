@@ -4474,8 +4474,11 @@ console.log(licenses)
       }
     }
 
+    // Enhanced services use the same lead-level discount distribution as
+    // primary products and additional services. They differ only in that
+    // closing does not copy them into Customer Master.
     const discountableRows = copiedRows.filter(
-      (row) => typeOf(row) !== "enhancedservice" && Number(row?.netAmount) > 0
+      (row) => Number(row?.netAmount) > 0
     )
     const gross = roundAmount(
       discountableRows.reduce((sum, row) => sum + (Number(row?.netAmount) || 0), 0)
@@ -4484,7 +4487,7 @@ console.log(licenses)
     let rowIndex = 0
 
     return copiedRows.map((row) => {
-      if (typeOf(row) === "enhancedservice" || Number(row?.netAmount) <= 0 || gross <= 0) {
+      if (Number(row?.netAmount) <= 0 || gross <= 0) {
         return row
       }
       const originalNetAmount = roundAmount(row.netAmount)
