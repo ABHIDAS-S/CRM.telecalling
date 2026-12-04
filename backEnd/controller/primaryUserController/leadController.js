@@ -4306,13 +4306,22 @@ export const Getallsalesfunnels = async (req, res) => {
   try {
     const { startDate, endDate, selectedBranch, ownLead, staffId } = req.query;
 
+    if (!mongoose.Types.ObjectId.isValid(selectedBranch)) {
+      return res.status(400).json({ message: "Invalid selectedBranch" });
+    }
+
     if (ownLead === "true" && !isValidObjectId(staffId)) {
       return res.status(400).json({ message: "A valid staff ID is required for own leads" });
     }
 
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    end.setHours(23, 59, 59, 999);
+    const start = new Date(`${startDate}T00:00:00.000+05:30`);
+    const end = new Date(`${endDate}T23:59:59.999+05:30`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      return res.status(400).json({ message: "Invalid startDate or endDate" });
+    }
+    if (start > end) {
+      return res.status(400).json({ message: "startDate cannot be greater than endDate" });
+    }
     const branchObjectId = new mongoose.Types.ObjectId(selectedBranch)
     const ownLeadOnly = ownLead === "true";
     const staffObjectId = ownLeadOnly
@@ -4334,68 +4343,9 @@ export const Getallsalesfunnels = async (req, res) => {
 
     // 1️⃣ Aggregation Pipeline
     const result = await LeadMaster.aggregate([
-      // Activity-driven stages use individual log entries.
-      { $unwind: { path: "$activityLog", preserveNullAndEmptyArrays: true } },
-
-      // Filter by date range
-      {
-        $match: {
-          leadBranch: branchObjectId,
-          ...(ownLeadOnly ? { "activityLog.taskallocatedTo": staffObjectId } : {}),
-          $or: [
-            {
-              "activityLog.submissionDate": { $gte: start, $lte: end }
-            },
-            // Converted leads are qualified by their final conversion date,
-            // not by the date of an individual activity row.
-            {
-              leadConvertedDate: { $gte: start, $lte: end }
-            }
-          ]
-        }
-      },
-
-      // Conversion is calculated in its own lead-level pipeline below. This
-      // activity pipeline remains for the other funnel stages.
-      {
-        $addFields: {
-          stage: "Uncategorized"
-        }
-      },
-
-      // Converted represents a lead, not an activity row. A lead can have
-      // several closed Follow-Ups but must appear only once in this count.
-      {
-        $group: {
-          _id: { stage: "$stage", leadId: "$_id" },
-          activityCount: { $sum: 1 },
-          activityValue: { $sum: "$netAmount" },
-          leadValue: { $first: "$netAmount" }
-        }
-      },
-      {
-        $group: {
-          _id: "$_id.stage",
-          count: {
-            $sum: {
-              $cond: [
-                { $eq: ["$_id.stage", "Converted"] },
-                1,
-                "$activityCount"
-              ]
-            }
-          },
-          value: {
-            $sum: {
-              $cond: [
-                { $eq: ["$_id.stage", "Converted"] },
-                "$leadValue",
-                "$activityValue"
-              ]
-            }
-          }
-        }
-      },
+      // Empty seed: every visible funnel stage is calculated by an indexed
+      // branch-first $unionWith pipeline below.
+      { $match: { _id: null } },
       // Converted includes either a Follow-Up-only closure (not confirmed),
       // or a direct lead closure (closed and confirmed with the explicit
       // "Follow-Up Closed" activity description).
@@ -10388,92 +10338,132 @@ export const UpdaeOrSubmitdemofollowByfollower = async (req, res) => {
 export const GetalltaskanalysisLeads = async (req, res) => {
   try {
     const { selectedBranch } = req.query;
-    const result = await LeadMaster.find({
-      leadBranch: selectedBranch,
+    if (!mongoose.Types.ObjectId.isValid(selectedBranch)) {
+      return res.status(400).json({ message: "Invalid selectedBranch" });
+    }
+
+    const result = await LeadMaster.aggregate([
+      {
+        $match: {
+          leadBranch: new mongoose.Types.ObjectId(selectedBranch),
+          leadClosed: false,
+          leadLost: false,
+          reallocatedTo: false
+        }
+      },
+      { $unwind: "$activityLog" },
+      {
+        $match: {
+          "activityLog.taskId": { $exists: true, $ne: null },
+          "activityLog.taskClosed": { $ne: true },
+          "activityLog.followupClosed": { $ne: true },
+          "activityLog.allocatedClosed": false,
+          $or: [
+            { "activityLog.allocationlist": false },
+            { "activityLog.allocationlist": { $exists: false } }
+          ]
+        }
+      },
+      { $group: { _id: "$activityLog.taskId", value: { $sum: 1 } } },
+      {
+        $lookup: {
+          from: Task.collection.name,
+          localField: "_id",
+          foreignField: "_id",
+          as: "task"
+        }
+      },
+      { $unwind: "$task" },
+      { $project: { _id: 0, label: "$task.taskName", value: 1 } },
+      { $sort: { label: 1 } }
+    ]);
+
+    return res.status(200).json({ message: "task analysis found", data: result });
+  } catch (error) {
+    console.log("error:", error);
+    return res.status(500).json({ message: "Internal server error" });
+  }
+};
+
+export const GetTaskAnalysisDetails = async (req, res) => {
+  try {
+    const { selectedBranch, taskName } = req.query;
+    if (!mongoose.Types.ObjectId.isValid(selectedBranch) || !taskName?.trim()) {
+      return res.status(400).json({ message: "Valid selectedBranch and taskName are required" });
+    }
+
+    const task = await Task.findOne({ taskName: taskName.trim() }).select("_id").lean();
+    if (!task) return res.status(200).json({ message: "No leads found", data: [] });
+
+    const openTaskMatch = {
+      taskId: task._id,
+      taskClosed: { $ne: true },
+      followupClosed: { $ne: true },
+      allocatedClosed: false,
+      $or: [{ allocationlist: false }, { allocationlist: { $exists: false } }]
+    };
+
+    const leads = await LeadMaster.find({
+      leadBranch: new mongoose.Types.ObjectId(selectedBranch),
       leadClosed: false,
       leadLost: false,
       reallocatedTo: false,
+      activityLog: { $elemMatch: openTaskMatch }
     })
+      .select("leadId customerName mobile phone email balanceAmount netAmount leadDate dueDate activityLog")
       .populate({ path: "customerName", select: "customerName" })
+      .populate({ path: "activityLog.taskId", select: "taskName" })
+      .populate({ path: "activityLog.taskBy", select: "taskName" })
+      .populate({ path: "activityLog.submittedUser", select: "name" })
+      .populate({ path: "activityLog.taskallocatedTo", select: "name" })
       .lean();
 
-    const alltaskanalysisleads = [];
+    const leadAssignments = leads.map((lead) => {
+      const matchingActivities = (lead.activityLog || []).filter((activity) =>
+        String(activity.taskId?._id || activity.taskId) === String(task._id) &&
+        activity.taskClosed !== true &&
+        activity.followupClosed !== true &&
+        activity.allocatedClosed === false &&
+        (activity.allocationlist === false || activity.allocationlist == null)
+      );
+      const taskActivity = matchingActivities[matchingActivities.length - 1];
+      const hasAllocatedUser = Boolean(taskActivity?.taskallocatedTo);
+      const assignee = hasAllocatedUser
+        ? taskActivity.taskallocatedTo
+        : taskActivity?.submittedUser;
+      const assigneeId = assignee?._id || assignee || null;
+      const assigneeModel = hasAllocatedUser
+        ? taskActivity?.taskallocatedToModel
+        : taskActivity?.submissiondoneByModel;
 
-    // filter leads that have more than 1 activity
-    const filtered = result.filter((item) => item.activityLog.length > 1);
+      return {
+        lead,
+        assigneeId: assigneeId ? String(assigneeId) : null,
+        assigneeModel
+      };
+    });
 
-    for (const lead of filtered) {
-      // ✅ populate all submittedUser in activityLog
-      const populatedActivityLogs = [];
-      for (const activity of lead.activityLog) {
-        let populatedtaskBy = null;
-        let populatedtask = null;
-        if (activity.submittedUser && activity.submissiondoneByModel) {
-          const SubmittedModel = mongoose.model(activity.submissiondoneByModel);
-          const populatedSubmittedUser = await SubmittedModel.findById(
-            activity.submittedUser
-          )
-            .select("name")
-            .lean();
-          if (activity.taskId && isValidObjectId(activity.taskId)) {
-            populatedtask = await Task.findById(activity.taskId)
-              .select("taskName")
-              .lean();
-          }
-          if (activity.taskBy && isValidObjectId(activity.taskBy)) {
-            populatedtaskBy = await Task.findById(activity.taskBy);
-          }
+    const staffIds = leadAssignments
+      .filter((item) => item.assigneeId && item.assigneeModel === "Staff")
+      .map((item) => item.assigneeId);
+    const adminIds = leadAssignments
+      .filter((item) => item.assigneeId && item.assigneeModel === "Admin")
+      .map((item) => item.assigneeId);
+    const [staffMembers, adminMembers] = await Promise.all([
+      staffIds.length ? Staff.find({ _id: { $in: staffIds } }).select("name").lean() : [],
+      adminIds.length ? Admin.find({ _id: { $in: adminIds } }).select("name").lean() : []
+    ]);
+    const assigneeNames = new Map(
+      [...staffMembers, ...adminMembers].map((user) => [String(user._id), user.name])
+    );
+    const data = leadAssignments.map(({ lead, assigneeId }) => ({
+      ...lead,
+      allocatedTo: assigneeId && assigneeNames.has(assigneeId)
+        ? { name: assigneeNames.get(assigneeId) }
+        : null
+    }));
 
-          populatedActivityLogs.push({
-            ...activity,
-            taskId: populatedtask,
-            taskBy: populatedtaskBy,
-            submittedUser: populatedSubmittedUser,
-          });
-        } else {
-          populatedActivityLogs.push(activity);
-        }
-      }
-
-      // ✅ find last activity and resolve allocatedTo
-      const lastActivity =
-        populatedActivityLogs[populatedActivityLogs.length - 1];
-
-      const taskallocatedtoid = lastActivity?.taskallocatedTo
-        ? lastActivity.taskallocatedTo
-        : lastActivity.submittedUser?._id; // careful: populated now
-
-      const tasksubmittedmodel = lastActivity?.taskallocatedTo
-        ? lastActivity.taskallocatedToModel
-        : lastActivity.submissiondoneByModel;
-
-      let populatedtaskAllocatedTo = null;
-      if (taskallocatedtoid && tasksubmittedmodel) {
-        const TaskAllocatedModel = mongoose.model(tasksubmittedmodel);
-        populatedtaskAllocatedTo = await TaskAllocatedModel.findById(
-          taskallocatedtoid
-        )
-          .select("name")
-          .lean();
-      }
-
-      // ✅ push to final array
-      alltaskanalysisleads.push({
-        ...lead,
-        activityLog: populatedActivityLogs,
-        allocatedTo: populatedtaskAllocatedTo,
-      });
-    }
-
-    if (result && result.length) {
-      return res
-        .status(200)
-        .json({ message: "lead found", data: alltaskanalysisleads });
-    } else {
-      return res
-        .status(404)
-        .json({ message: "no leads founds for match", data: [] });
-    }
+    return res.status(200).json({ message: "Task analysis details found", data });
   } catch (error) {
     console.log("error:", error);
     return res.status(500).json({ message: "Internal server error" });
@@ -14122,7 +14112,6 @@ export const GetfollowupsummaryReport = async (req, res) => {
   try {
     const { branchId, startDate, endDate } = req.query
     const REPORT_TIMEZONE = "Asia/Kolkata"
-    const NIMMI_STAFF_ID = new mongoose.Types.ObjectId("692ecf498d8c2e6bf33636f3")
 
     const isValidValue = (v) =>
       v !== undefined &&
@@ -14183,6 +14172,19 @@ export const GetfollowupsummaryReport = async (req, res) => {
 
     const pipeline = [
       ...(Object.keys(matchStage).length ? [{ $match: matchStage }] : []),
+
+      {
+        $project: {
+          leadBranch: 1,
+          leadId: 1,
+          netAmount: 1,
+          leadConvertedDate: 1,
+          leadLostDate: 1,
+          leadClosed: 1,
+          leadLost: 1,
+          activityLog: 1
+        }
+      },
 
       {
         $addFields: {
@@ -14473,27 +14475,13 @@ export const GetfollowupsummaryReport = async (req, res) => {
           neverFollowupAmount: { $cond: [{ $eq: ["$statusBucket", "neverFollowup"] }, "$leadAmount", 0] },
           overdueAmount: { $cond: [{ $eq: ["$statusBucket", "overdue"] }, "$leadAmount", 0] },
           dueTodayAmount: { $cond: [{ $eq: ["$statusBucket", "dueToday"] }, "$leadAmount", 0] },
-          futureAmount: { $cond: [{ $eq: ["$statusBucket", "future"] }, "$leadAmount", 0] },
-
-          nimmiOverdueLeadId: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ["$finalStaffId", NIMMI_STAFF_ID] },
-                  { $eq: ["$statusBucket", "overdue"] }
-                ]
-              },
-              "$leadId",
-              null
-            ]
-          }
+          futureAmount: { $cond: [{ $eq: ["$statusBucket", "future"] }, "$leadAmount", 0] }
         }
       },
 
       {
         $group: {
           _id: { staffId: "$finalStaffId", staffModel: "$finalStaffModel" },
-          leadIds: { $addToSet: "$leadId" },
           branchIds: { $addToSet: "$leadBranch" },
 
           totalConverted: { $sum: "$isConverted" },
@@ -14510,8 +14498,6 @@ export const GetfollowupsummaryReport = async (req, res) => {
           overdueAmount: { $sum: "$overdueAmount" },
           dueTodayAmount: { $sum: "$dueTodayAmount" },
           futureAmount: { $sum: "$futureAmount" },
-
-          overdueLeadIdsForNimmiRaw: { $addToSet: "$nimmiOverdueLeadId" }
         }
       },
 
@@ -14538,7 +14524,6 @@ export const GetfollowupsummaryReport = async (req, res) => {
           staffName: { $ifNull: ["$user.name", "Unknown"] },
           staffRole: "$user.role",
           branchIds: 1,
-          leadIds: 1,
           totalConverted: 1,
           totalLost: 1,
           totalNeverFollowup: 1,
@@ -14551,20 +14536,7 @@ export const GetfollowupsummaryReport = async (req, res) => {
           neverFollowupAmount: 1,
           overdueAmount: 1,
           dueTodayAmount: 1,
-          futureAmount: 1,
-          overdueLeadIdsForNimmi: {
-            $cond: [
-              { $eq: ["$_id.staffId", NIMMI_STAFF_ID] },
-              {
-                $filter: {
-                  input: "$overdueLeadIdsForNimmiRaw",
-                  as: "leadId",
-                  cond: { $ne: ["$$leadId", null] }
-                }
-              },
-              []
-            ]
-          }
+          futureAmount: 1
         }
       },
 
@@ -14586,7 +14558,6 @@ export const GetfollowupsummaryReport = async (req, res) => {
         staffId: item.staffId,
         staffRole: item.staffRole,
         branchIds: item.branchIds || [],
-        leadIds: item.leadIds || [],
         Staff: item.staffName,
         leadCount,
         converted,
@@ -14603,8 +14574,7 @@ export const GetfollowupsummaryReport = async (req, res) => {
         dueTodayAmount: item.dueTodayAmount || 0,
         futureAmount: item.futureAmount || 0,
         convertedPercentage:
-          leadCount > 0 ? Number(((converted / leadCount) * 100).toFixed(2)) : 0,
-        overdueLeadIdsForNimmi: item.overdueLeadIdsForNimmi || []
+          leadCount > 0 ? Number(((converted / leadCount) * 100).toFixed(2)) : 0
       }
     })
 
@@ -14618,8 +14588,7 @@ export const GetfollowupsummaryReport = async (req, res) => {
           endDate: hasValidDateRange ? rangeEnd : null,
           asOfDate,
           timezone: REPORT_TIMEZONE,
-          reportDateKey,
-          nimmiStaffId: NIMMI_STAFF_ID
+          reportDateKey
         }
       })
     }
@@ -15639,7 +15608,7 @@ export const GetcollectionLeads = async (req, res) => {
 
 export const GetlostLeads = async (req, res) => {
   try {
-    const { selectedBranch, startDate = null, endDate = null, } = req.query
+    const { selectedBranch, staffId, startDate = null, endDate = null, } = req.query
 
     if (!selectedBranch || !mongoose.Types.ObjectId.isValid(selectedBranch)) {
       return res.status(400).json({ message: "Invalid selectedBranch" })
@@ -15648,6 +15617,19 @@ export const GetlostLeads = async (req, res) => {
     const query = {
       leadBranch: new mongoose.Types.ObjectId(selectedBranch),
       leadLost: true,
+    }
+
+    if (staffId) {
+      if (!mongoose.Types.ObjectId.isValid(staffId)) {
+        return res.status(400).json({ message: "Invalid staffId" })
+      }
+      query.activityLog = {
+        $elemMatch: {
+          taskTo: "followup",
+          taskallocatedTo: new mongoose.Types.ObjectId(staffId),
+          allocationChanged: false,
+        },
+      }
     }
 
 
@@ -15665,75 +15647,45 @@ export const GetlostLeads = async (req, res) => {
 
       query.leadLostDate = {
         $gte: lostStartDate,
-        $lte: lostEndDate,
+        $lt: new Date(lostEndDate.getTime() + 1),
       }
     }
-    console.log("quereyyy", query)
     const matchedlostLead = await LeadMaster.find(query)
       .populate({ path: "customerName", select: "customerName" })
       .lean()
 
-    const populatedlostLeads = await Promise.all(
-      matchedlostLead.map(async (lead) => {
-        if (!lead.leadByModel || !mongoose.models[lead.leadByModel]) {
-          console.error(`Model ${lead.leadByModel} is not registered`)
-          return lead
-        }
-
-        const assignedModel = mongoose.model(lead.leadByModel)
-        const populatedLeadBy = await assignedModel
-          .findById(lead.leadBy)
-          .select("name")
-          .lean()
-
-        let lasttaskallocatedto = null
-        let lasttaskallocatedBy = null
-
-        const populatedActivityLog = await Promise.all(
-          (lead.activityLog || []).map(async (activity) => {
-            const populatedActivity = { ...activity }
-
-            if (activity.submissiondoneByModel && activity.submittedUser) {
-              const model = mongoose.model(activity.submissiondoneByModel)
-              populatedActivity.submittedUser = await model
-                .findById(activity.submittedUser)
-                .select("name")
-                .lean()
-            }
-
-            if (activity.taskallocatedByModel && activity.taskallocatedBy) {
-              const model = mongoose.model(activity.taskallocatedByModel)
-              lasttaskallocatedBy = populatedActivity.taskallocatedBy = await model
-                .findById(activity.taskallocatedBy)
-                .select("name")
-                .lean()
-            }
-
-            if (activity.taskallocatedToModel && activity.taskallocatedTo) {
-              const model = mongoose.model(activity.taskallocatedToModel)
-              lasttaskallocatedto = populatedActivity.taskallocatedTo = await model
-                .findById(activity.taskallocatedTo)
-                .select("name")
-                .lean()
-            }
-
-            return populatedActivity
-          })
-        )
-
-        const lastActivity =
-          populatedActivityLog[populatedActivityLog.length - 1]
-
-        return {
-          ...lead,
-          leadBy: populatedLeadBy,
-          activityLog: populatedActivityLog,
-          taskallocatedTo: lasttaskallocatedto || null,
-          taskallocatedBy: lasttaskallocatedBy || null,
-          leadclosedBy: lastActivity?.submittedUser || null,
-        }
-      })
-    )
+    const userIdsByModel = {};
+    const addUser = (model, id) => {
+      if (!model || !id || !mongoose.models[model]) return;
+      userIdsByModel[model] ||= new Set();
+      userIdsByModel[model].add(String(id));
+    };
+    matchedlostLead.forEach((lead) => {
+      addUser(lead.leadByModel, lead.leadBy);
+      (lead.activityLog || []).forEach((activity) => {
+        addUser(activity.submissiondoneByModel, activity.submittedUser);
+        addUser(activity.taskallocatedByModel, activity.taskallocatedBy);
+        addUser(activity.taskallocatedToModel, activity.taskallocatedTo);
+      });
+    });
+    const userMaps = new Map(await Promise.all(Object.entries(userIdsByModel).map(async ([model, ids]) => [model, await batchFetchByModel(model, [...ids], "name")] )));
+    const user = (model, id) => userMaps.get(model)?.get(String(id)) || null;
+    const populatedlostLeads = matchedlostLead.map((lead) => {
+      let taskallocatedTo = null;
+      let taskallocatedBy = null;
+      const activityLog = (lead.activityLog || []).map((activity) => {
+        const populated = { ...activity };
+        const submittedUser = user(activity.submissiondoneByModel, activity.submittedUser);
+        const allocatedTo = user(activity.taskallocatedToModel, activity.taskallocatedTo);
+        const allocatedBy = user(activity.taskallocatedByModel, activity.taskallocatedBy);
+        if (submittedUser) populated.submittedUser = submittedUser;
+        if (allocatedTo) taskallocatedTo = populated.taskallocatedTo = allocatedTo;
+        if (allocatedBy) taskallocatedBy = populated.taskallocatedBy = allocatedBy;
+        return populated;
+      });
+      const lastActivity = activityLog[activityLog.length - 1];
+      return { ...lead, leadBy: user(lead.leadByModel, lead.leadBy), activityLog, taskallocatedTo, taskallocatedBy, leadclosedBy: lastActivity?.submittedUser || null };
+    });
 
     if (populatedlostLeads.length > 0) {
       return res.status(200).json({
@@ -15753,13 +15705,29 @@ export const GetlostLeads = async (req, res) => {
 }
 export const GetallproductwiseReport = async (req, res) => {
   try {
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate, branchId } = req.query;
 
-    const start = new Date(startDate);
-    const end = new Date(endDate);
+    if (!mongoose.Types.ObjectId.isValid(branchId)) {
+      return res.status(400).json({ message: "Invalid branchId" });
+    }
+
+    const start = new Date(`${startDate}T00:00:00.000+05:30`);
+    const end = new Date(`${endDate}T23:59:59.999+05:30`);
+
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      return res.status(400).json({ message: "Invalid startDate or endDate" });
+    }
+
+    if (start > end) {
+      return res.status(400).json({ message: "startDate cannot be greater than endDate" });
+    }
+
+    const branchObjectId = new mongoose.Types.ObjectId(branchId);
 
 
     const result = await LeadMaster.aggregate([
+
+      { $match: { leadBranch: branchObjectId } },
 
       // 1️⃣ Unwind activityLog
       { $unwind: "$activityLog" },
@@ -15958,6 +15926,8 @@ export const GetallproductwiseReport = async (req, res) => {
 
     ///stqfffwisereport 
     const re = await LeadMaster.aggregate([
+      { $match: { leadBranch: branchObjectId } },
+
       // 1️⃣ Unwind activity log
       { $unwind: "$activityLog" },
 
@@ -16217,6 +16187,8 @@ export const GetownLeadList = async (req, res) => {
       productModel,
       categoryId,
       status = "all",
+      page = "1",
+      limit = "50",
     } = req.query;
     if (
       !mongoose.Types.ObjectId.isValid(userId) ||
@@ -16227,6 +16199,8 @@ export const GetownLeadList = async (req, res) => {
 
     const objectId = new mongoose.Types.ObjectId(userId);
     const branchId = new mongoose.Types.ObjectId(selectedBranch);
+    const pageNumber = Math.max(Number.parseInt(page, 10) || 1, 1);
+    const limitNumber = Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 100);
     const query = { leadBranch: branchId };
     const leadForMatch = {};
 
@@ -16266,7 +16240,11 @@ export const GetownLeadList = async (req, res) => {
             (id) => String(id) === String(productId)
           ))
       ) {
-        return res.status(200).json({ message: "lead not found", data: [] });
+        return res.status(200).json({
+          message: "lead not found",
+          data: [],
+          pagination: { currentPage: pageNumber, limit: limitNumber, totalRecords: 0, totalPages: 0, hasNextPage: false, hasPreviousPage: false },
+        });
       }
 
       if (!productId) {
@@ -16300,17 +16278,25 @@ export const GetownLeadList = async (req, res) => {
     ) {
       query.leadBy = objectId;
     } else if (ownlead === "false" && role === "Staff") {
-      return res.status(200).json({ message: "lead not found", data: [] });
+      return res.status(200).json({
+        message: "lead not found",
+        data: [],
+        pagination: { currentPage: pageNumber, limit: limitNumber, totalRecords: 0, totalPages: 0, hasNextPage: false, hasPreviousPage: false },
+      });
     }
 
     const parsedStart = startDate ? new Date(startDate) : null
     const parsedEnd = endDate ? new Date(endDate) : null
 
-    const hasDateRange =
-      parsedStart &&
-      !isNaN(parsedStart.getTime()) &&
-      parsedEnd &&
-      !isNaN(parsedEnd.getTime());
+    if (
+      (startDate && (!parsedStart || Number.isNaN(parsedStart.getTime()))) ||
+      (endDate && (!parsedEnd || Number.isNaN(parsedEnd.getTime()))) ||
+      (parsedStart && parsedEnd && parsedStart > parsedEnd)
+    ) {
+      return res.status(400).json({ message: "Invalid date range" });
+    }
+
+    const hasDateRange = Boolean(parsedStart && parsedEnd);
 
     if (hasDateRange) {
       parsedStart.setHours(0, 0, 0, 0)
@@ -16397,12 +16383,23 @@ export const GetownLeadList = async (req, res) => {
     // selected range. Do not add an activity-log-length restriction here,
     // otherwise leads that already received follow-up activity disappear
     // from the drill-down even though they are counted in the funnel.
-    const matchedLead = await LeadMaster.find(query)
-      .select(
-        "leadId leadDate customerName leadBy leadByModel leadFor activityLog netAmount leadConfirmed leadLost reallocatedTo"
-      )
-      .populate({ path: "customerName", select: "customerName mobile email" })
-      .lean();
+    const leadFields =
+      "leadId leadDate customerName leadBy leadByModel leadFor activityLog netAmount leadConfirmed leadLost reallocatedTo";
+    const [matchedLead, totalRecords, summaryRows] = await Promise.all([
+      LeadMaster.find(query)
+        .select(leadFields)
+        .populate({ path: "customerName", select: "customerName mobile email" })
+        .sort({ leadDate: -1, _id: -1 })
+        .skip((pageNumber - 1) * limitNumber)
+        .limit(limitNumber)
+        .lean(),
+      LeadMaster.countDocuments(query),
+      LeadMaster.aggregate([
+        { $match: query },
+        { $group: { _id: null, totalNetAmount: { $sum: { $ifNull: ["$netAmount", 0] } } } },
+      ]),
+    ]);
+    const totalNetAmount = summaryRows[0]?.totalNetAmount || 0;
 
     const userIdsByModel = new Map();
     const taskIds = new Set();
@@ -16516,15 +16513,19 @@ export const GetownLeadList = async (req, res) => {
         taskallocatedBy
       };
     });
-    if (populatedOwnLeads && populatedOwnLeads.length > 0) {
-      return res
-        .status(201)
-        .json({ message: "lead found", data: populatedOwnLeads });
-    } else {
-      return res
-        .status(200)
-        .json({ message: "lead  not found", data: populatedOwnLeads });
-    }
+    return res.status(200).json({
+      message: populatedOwnLeads.length ? "lead found" : "lead not found",
+      data: populatedOwnLeads,
+      pagination: {
+        currentPage: pageNumber,
+        limit: limitNumber,
+        totalRecords,
+        totalPages: Math.ceil(totalRecords / limitNumber),
+        hasNextPage: pageNumber * limitNumber < totalRecords,
+        hasPreviousPage: pageNumber > 1,
+      },
+      summary: { totalLeads: totalRecords, totalNetAmount },
+    });
   } catch (error) {
     console.log("error:", error.message);
     return res.status(500).json({ message: "Internal server error" });

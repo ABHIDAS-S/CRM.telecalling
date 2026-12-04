@@ -32,7 +32,7 @@ import AdminHeader from "../../header/AdminHeader"
 import StaffHeader from "../../header/StaffHeader"
 import { StaticSidebar } from "../../components/primaryUser/StaticSidebar"
 import { getLocalStorageItem } from "../../helper/localstorage"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useSelector } from "react-redux"
 export default function OwnLeadList() {
   const location = useLocation()
@@ -74,6 +74,7 @@ export default function OwnLeadList() {
   const [selectedProductFilter, setSelectedProductFilter] = useState("")
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("")
   const [leadStatusFilter, setLeadStatusFilter] = useState("all")
+  const [currentPage, setCurrentPage] = useState(1)
 
   const nav = [
     { label: "Lead", path: "" },
@@ -104,7 +105,8 @@ export default function OwnLeadList() {
     ownLead,
     selectedProductFilter,
     selectedCategoryFilter,
-    leadStatusFilter
+    leadStatusFilter,
+    currentPage
   }) => {
     const [productModel = "", productId = ""] = selectedProductFilter.split(":")
 
@@ -122,7 +124,8 @@ export default function OwnLeadList() {
         productId,
         productModel,
         selectedCategoryFilter,
-        leadStatusFilter
+        leadStatusFilter,
+        currentPage
       ],
       queryFn: async () => {
         const res = await api.get(`/lead/ownregisteredLead`, {
@@ -140,21 +143,24 @@ export default function OwnLeadList() {
             productId,
             productModel,
             categoryId: selectedCategoryFilter,
-            status: leadStatusFilter
+            status: leadStatusFilter,
+            page: currentPage,
+            limit: 50
           }
         })
         console.log(res.data.data)
-        return res.data.data
+        return res.data
       },
       enabled:
         !!loggedUser &&
         !!selecteduserBranch &&
         !!dates?.startDate &&
         !!dates?.endDate,
-      staleTime: 1000 * 60 * 5
+      staleTime: 1000 * 60 * 5,
+      placeholderData: keepPreviousData
     })
   }
-  const { data: ownedlead, isLoading: loading } = useOwnedLead({
+  const { data: ownedLeadResponse, isLoading: loading, isFetching } = useOwnedLead({
     loggedUser,
     selecteduserBranch,
     dates,
@@ -162,8 +168,12 @@ export default function OwnLeadList() {
     ownLead,
     selectedProductFilter,
     selectedCategoryFilter,
-    leadStatusFilter
+    leadStatusFilter,
+    currentPage
   })
+  const ownedlead = ownedLeadResponse?.data || []
+  const pagination = ownedLeadResponse?.pagination
+  const reportSummary = ownedLeadResponse?.summary
   const { data: branchProduct = [] } = UseFetch(
     selecteduserBranch &&
       `/product/getallbranchProduct?branch=${selecteduserBranch}`
@@ -284,6 +294,18 @@ export default function OwnLeadList() {
     setLoggedUser(getLocalStorageItem("user"))
     if (!location?.state) setownLead(true)
   }, [location?.state])
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [
+    selecteduserBranch,
+    dates.startDate,
+    dates.endDate,
+    ownLead,
+    selectedProductFilter,
+    selectedCategoryFilter,
+    leadStatusFilter
+  ])
 
   useEffect(() => {
     if (ownedlead && ownedlead.length > 0) {
@@ -941,11 +963,11 @@ console.log(item?.leadBy?._id)
             </div>
 
             <div className="mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-white shadow-xl md:mx-3">
-              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 py-2 shadow-sm">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-2 py-0.5 shadow-sm">
                 {loggedUser?.role !== "Staff" ? (
-                  <div className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 shadow-sm">
+                  <div className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 shadow-sm">
                     <span
-                      className={`min-w-[4.5rem] text-xs font-semibold transition-colors ${
+                      className={`min-w-[4rem] text-[11px] font-semibold transition-colors ${
                         ownLead ? "text-emerald-700" : "text-slate-700"
                       }`}
                     >
@@ -960,13 +982,13 @@ console.log(item?.leadBy?._id)
                         setTableData([])
                         setownLead((prev) => !prev)
                       }}
-                      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-emerald-200 ${
+                      className={`relative h-4 w-8 shrink-0 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-emerald-200 ${
                         ownLead ? "bg-emerald-500" : "bg-slate-300"
                       }`}
                     >
                       <span
-                        className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-md transition-transform duration-300 ${
-                          ownLead ? "translate-x-5" : "translate-x-0.5"
+                        className={`absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white shadow-md transition-transform duration-300 ${
+                          ownLead ? "translate-x-4" : "translate-x-0"
                         }`}
                       />
                     </button>
@@ -976,21 +998,21 @@ console.log(item?.leadBy?._id)
                 )}
 
                 {hasLeads && (
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-800 shadow-sm">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-md bg-blue-100 text-blue-700">
-                        <Users className="h-3.5 w-3.5" />
+                  <div className="flex items-center gap-1">
+                    <div className="inline-flex items-center gap-1 rounded-md border border-blue-100 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800 shadow-sm">
+                      <span className="flex h-3.5 w-3.5 items-center justify-center rounded bg-blue-100 text-blue-700">
+                        <Users className="h-2.5 w-2.5" />
                       </span>
                       <span>Total Leads</span>
-                      <span className="rounded-md bg-white px-2 py-0.5 text-sm font-bold text-blue-700 shadow-sm">
-                        {totalLeadCount.toLocaleString("en-IN")}
+                      <span className="rounded bg-white px-1.5 py-0 text-[11px] font-bold text-blue-700 shadow-sm">
+                        {(reportSummary?.totalLeads ?? totalLeadCount).toLocaleString("en-IN")}
                       </span>
                     </div>
-                    <div className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm">
+                    <div className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm">
                       <span>Total Net Amount</span>
-                      <span className="flex items-center gap-0.5 rounded-md bg-white/15 px-2 py-0.5 text-sm">
-                        <IndianRupee className="h-3.5 w-3.5" />
-                        {totalNetAmount.toLocaleString("en-IN")}
+                      <span className="flex items-center gap-0.5 rounded bg-white/15 px-1.5 py-0 text-[11px]">
+                        <IndianRupee className="h-2.5 w-2.5" />
+                        {Number(reportSummary?.totalNetAmount ?? totalNetAmount).toLocaleString("en-IN")}
                       </span>
                     </div>
                   </div>
@@ -1012,6 +1034,31 @@ console.log(item?.leadBy?._id)
                   <div className="min-h-0 flex-1 overflow-auto">
                     {renderTable(visibleTableData)}
                   </div>
+                  {(pagination?.hasPreviousPage || pagination?.hasNextPage) && (
+                    <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 px-4 py-2 text-xs text-slate-600">
+                      <span>
+                        Page {pagination.currentPage} of {pagination.totalPages} · {pagination.totalRecords} leads
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPage((page) => Math.max(page - 1, 1))}
+                          disabled={!pagination.hasPreviousPage || isFetching}
+                          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-semibold transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPage((page) => page + 1)}
+                          disabled={!pagination.hasNextPage || isFetching}
+                          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-semibold transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </div>

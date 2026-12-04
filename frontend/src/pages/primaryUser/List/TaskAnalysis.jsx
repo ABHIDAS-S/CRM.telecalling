@@ -6,27 +6,6 @@ import BarLoader from "react-spinners/BarLoader"
 import { PerformanceModal } from "../../../components/primaryUser/PerformanceModal"
 import { StaticSidebar } from "../../../components/primaryUser/StaticSidebar"
 import { CardSkeletonLoader } from "../../../components/common/CardSkeletonLoader"
-import CurrentDate from "../../../components/common/CurrentDate"
-import {
-  Eye,
-  Phone,
-  Mail,
-  Settings,
-  MessageSquareText,
-  User,
-  Calendar,
-  Clock,
-  UserPlus,
-  UserCheck,
-  IndianRupee,
-  BellRing,
-  History,
-  ChevronDown,
-  ChevronRight,
-  X
-} from "lucide-react"
-import AdminHeader from "../../../header/AdminHeader"
-import StaffHeader from "../../../header/StaffHeader"
 const TaskAnalysis = () => {
   const navigate = useNavigate()
   const [gridList, setgridList] = useState([])
@@ -48,7 +27,8 @@ const now=new Date()
   const [selectedUserName, setselecteduserName] = useState(null)
   const { data: analysisleads, loading } = UseFetch(
     selectedCompanyBranch &&
-      `/lead/getalltaskAnalysisLeads?selectedBranch=${selectedCompanyBranch}`
+      `/lead/getalltaskAnalysisLeads?selectedBranch=${selectedCompanyBranch}`,
+    { cacheTime: 120000 }
   )
   const { data: branchProduct } = UseFetch(
     `/product/getallbranchProduct?branch=${selectedCompanyBranch}`
@@ -147,41 +127,7 @@ console.log(filteredselectedCategory)
   }, [loggedUser, branches])
   console.log("a")
   useEffect(() => {
-    if (analysisleads && analysisleads.length > 0) {
-      const a = analysisleads.map((item) => item.leadId)
-      console.log(a)
-      const taskByList = analysisleads.reduce((acc, lead) => {
-        const logs = lead.activityLog
-        if (logs.length === 0) return acc
-
-        logs.forEach((log) => {
-          // Only include logs that are not closed and have a taskTo field
-          if (
-            log.taskId &&
-            (log.taskClosed === false || log.followupClosed === false) &&
-            log.taskClosed !== true &&
-            log.followupClosed !== true &&
-            log?.allocatedClosed === false &&
-            (!("allocationlist" in log) || log.allocationlist === false)
-          ) {
-            console.log(log.taskId.taskName)
-            console.log(log.taskClosed)
-            console.log(lead.leadId, log.taskId)
-            acc[log.taskId.taskName] = (acc[log.taskId.taskName] || 0) + 1
-          }
-        })
-
-        return acc
-      }, {})
-      // Convert to array of objects with label and value
-      const taskByCountArray = Object.entries(taskByList).map(
-        ([label, value]) => ({
-          label,
-          value
-        })
-      )
-      setgridList(taskByCountArray)
-    }
+    setgridList(Array.isArray(analysisleads) ? analysisleads : [])
   }, [analysisleads])
   const handleMoreClick = (id, name) => {
     const Datas = targetData?.userWiseResults
@@ -300,57 +246,6 @@ setActiveUserId(userId)
           setselectedPeriod={setselectedPeriod}
         />
         <div className="flex flex-1 flex-col overflow-hidden ">
-          <header className="flex items-center justify-between bg-[#ADD8E6]">
-            {loggedUser?.role?.toLowerCase() === "admin" ? (
-              <AdminHeader hide={true}/>
-            ) : (
-              <StaffHeader hide={true} />
-            )}
-
-            <div className="flex items-center gap-1.5   pr-3 h-full">
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <Mail size={15} strokeWidth={2.2} />
-              </button>
-              <div className="relative">
-                <button className="rounded-full p-1.5 transition bg-slate-100">
-                  <MessageSquareText size={15} strokeWidth={2.2} />
-                </button>
-                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-red-500" />
-              </div>
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <Settings size={15} strokeWidth={2.2} />
-              </button>
-              {/* <button className="rounded-full p-1.5 transition bg-slate-100">
-                <User size={15} strokeWidth={2.2} />
-              </button> */}
-
-              <div className="relative">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setShowUserMenu((prev) => !prev)
-                  }}
-                  className="rounded-full p-1.5 transition bg-slate-100"
-                >
-                  <User size={15} strokeWidth={2.2} />
-                </button>
-
-                {/* {showUserMenu && (
-                  <div
-                    onClick={(e) => e.stopPropagation()} 
-                    className="absolute right-0 mt-2 w-32 bg-white border border-slate-200 rounded-md shadow-lg z-50"
-                  >
-                    <button
-                      onClick={handleLogout}
-                      className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
-                    >
-                      Logout
-                    </button>
-                  </div>
-                )} */}
-              </div>
-            </div>
-          </header>
           {loading && (
             <BarLoader
               cssOverride={{ width: "100%", height: "4px" }} // Tailwind's `h-4` corresponds to `16px`
@@ -360,10 +255,6 @@ setActiveUserId(userId)
           <div className="flex flex-col flex-1 bg-[#ADD8E6]">
             <div className="flex justify-between m-2 mx-4">
               <h2 className="text-lg font-bold">Task Analysis</h2>
-              <div className="flex justify-between ">
-              
-                <CurrentDate />
-              </div>
             </div>
 
             <div className="h-auto border border-gray-100 p-3 mx-4 rounded-xl shadow-xl bg-white mb-3">

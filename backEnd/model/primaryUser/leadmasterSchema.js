@@ -457,6 +457,8 @@ const rejectUnsafeActivityLogUpdate = function (next) {
 
 leadSchema.index({ leadBranch: 1, leadLost: 1, createdAt: -1 });
 leadSchema.index({ leadBranch: 1, leadConvertedDate: 1 });
+leadSchema.index({ leadBranch: 1, leadLostDate: 1 });
+leadSchema.index({ leadBranch: 1, leadLost: 1, leadLostDate: -1 });
 // Matches Closed Leads' branch/status/date-range lookup and newest-first sort.
 leadSchema.index({
   leadBranch: 1,
@@ -476,6 +478,11 @@ leadSchema.index({
   "activityLog.taskClosed": 1,
 });
 leadSchema.index({ leadBranch: 1, "activityLog.taskTo": 1, "activityLog.followupClosed": 1 });
+leadSchema.index({
+  leadBranch: 1,
+  "activityLog.taskTo": 1,
+  "activityLog.submissionDate": 1
+});
 leadSchema.index({ leadBranch: 1, "paymentHistory.paymentVerified": 1 });
 // Used by the verified collections date-range query.
 leadSchema.index({

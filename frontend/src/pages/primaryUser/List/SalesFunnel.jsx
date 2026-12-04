@@ -68,7 +68,8 @@ const now=new Date()
     filterRange.firstDay &&
       filterRange.lastDay &&
 reduxselectedBranch&&
-      `/lead/getsalesfunnels?startDate=${filterRange.firstDay}&endDate=${filterRange.lastDay}&selectedBranch=${reduxselectedBranch}`
+      `/lead/getsalesfunnels?startDate=${filterRange.firstDay}&endDate=${filterRange.lastDay}&selectedBranch=${reduxselectedBranch}`,
+    { cacheTime: 120000 }
   )
  useEffect(() => {
     if (selectedCategory) {
@@ -136,7 +137,7 @@ console.log(filteredselectedCategory)
     setselectedCompanyBranch(userData.selected[0].branch_id)
   }, [])
   const { data: branchProduct } = UseFetch(
-    `/product/getallbranchProduct?branch=${selectedcompanyBranch}`
+    openModal && reduxselectedBranch && `/product/getallbranchProduct?branch=${reduxselectedBranch}`
   )
   console.log(salesfunnel)
   // const { data: followup } = UseFetch(

@@ -25,6 +25,7 @@ import {
   updateReallocation,
   GetallTask,
   GetalltaskanalysisLeads,
+  GetTaskAnalysisDetails,
   LeadClosingAmount,
   TaskRegistration,
   TaskDelete,
@@ -82,6 +83,7 @@ router.get("/getallLead", authMiddleware, GetallLead);
 router.get("/getAllleadowned", authMiddleware, GetallleadOwned); //for getting allleads in own lead page
 router.get("/getallreallocatedLead", authMiddleware, GetallReallocatedLead);
 router.get("/getalltaskAnalysisLeads", authMiddleware, GetalltaskanalysisLeads);
+router.get("/gettaskAnalysisDetails", authMiddleware, GetTaskAnalysisDetails);
 router.get("/getallLeadFollowUp", authMiddleware, GetallfollowupList);
 router.get("/getLeadById",authMiddleware,GetleadById)
 router.get("/getallLeadFollowUpforselectedProduct", authMiddleware, GetallselectedproductFollowup)

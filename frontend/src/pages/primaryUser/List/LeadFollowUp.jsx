@@ -3273,11 +3273,11 @@ console.log("hhh")
                   <div
                     className="relative flex justify-end "
                     ref={dropdownRef}
-                    onMouseLeave={() => setfilterOpen(false)}
                   >
                     <button
                       type="button"
-                      onClick={() => setfilterOpen(!filterOpen)}
+                      onClick={() => setfilterOpen((open) => !open)}
+                      aria-expanded={filterOpen}
                       className="p-1 rounded-md bg-gray-100 md:bg-white border border-gray-300 shadow-sm hover:shadow-md hover:bg-gray-50 transition"
                       title="Filter Options"
                     >

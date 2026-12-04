@@ -39,6 +39,10 @@ export default function FollowupSummaryDashboard() {
     startDate: "",
     endDate: ""
   })
+  const [requestDate, setRequestDate] = useState({
+    startDate: "",
+    endDate: ""
+  })
   const [data, setData] = useState([])
   // const [selectedBranch, setselectedBranch] = useState(null)
   const [userbranches, setuserBranches] = useState([])
@@ -57,10 +61,11 @@ export default function FollowupSummaryDashboard() {
   const [achievedproducts, setacheivedProducts] = useState([])
   const [selectedPeriod, setselectedPeriod] = useState("")
   const { data: followup } = UseFetch(
-    date.startDate &&
-      date.endDate &&
+    requestDate.startDate &&
+      requestDate.endDate &&
       selectedBranch &&
-      `/lead/getfollowupsummaryReport?startDate=${date.startDate}&endDate=${date.endDate}&branchId=${selectedBranch}`
+      `/lead/getfollowupsummaryReport?startDate=${requestDate.startDate}&endDate=${requestDate.endDate}&branchId=${selectedBranch}`,
+    { cacheTime: 120000 }
   )
 
 console.log(followup)
@@ -68,14 +73,14 @@ console.log(followup)
   console.log(date.startDate)
   console.log(date.endDate)
   const { data: branchProduct } = UseFetch(
-    selectedBranch && `/product/getallbranchProduct?branch=${selectedBranch}`
+    openModal && selectedBranch && `/product/getallbranchProduct?branch=${selectedBranch}`
   )
   useEffect(() => {
     if (selectedCategory) {
       console.log("jj")
       const Datas = targetData?.userWiseResults
 
-      const filteredList = branchProduct
+      const filteredList = (branchProduct || [])
         .filter(
           (item) =>
             item.selected?.some(
@@ -160,6 +165,11 @@ useEffect(() => {
 
   setdate({ startDate, endDate })
 }, [])
+
+  useEffect(() => {
+    const timeoutId = setTimeout(() => setRequestDate(date), 300)
+    return () => clearTimeout(timeoutId)
+  }, [date])
   console.log(date)
 
   // branches
@@ -178,13 +188,7 @@ useEffect(() => {
   // followup data
   useEffect(() => {
     if (followup) {
-      console.log(followup)
-      const filteredbranchwisedata = followup.filter((item) =>
-        item.branchIds.includes(selectedBranch)
-      )
-      console.log(filteredbranchwisedata)
-
-      setData(filteredbranchwisedata)
+      setData(followup)
     }
   }, [followup])
   console.log(data)
@@ -266,7 +270,7 @@ console.log(header)
     console.log(id)
     console.log(name)
     console.log("hh")
-    const filteredList = branchProduct
+    const filteredList = (branchProduct || [])
       .filter(
         (item) =>
           item.selected?.some(

@@ -7,10 +7,6 @@ import SkeletonTable from "../../../components/loader/SkeletonTable"
 import {
   Eye,
   Phone,
-  Mail,
-  Settings,
-  MessageSquareText,
-  User,
   Calendar,
   Clock,
   UserPlus,
@@ -28,8 +24,6 @@ import {
 } from "lucide-react"
 import { PerformanceModal } from "../../../components/primaryUser/PerformanceModal"
 import { StaticSidebar } from "../../../components/primaryUser/StaticSidebar"
-import AdminHeader from "../../../header/AdminHeader"
-import StaffHeader from "../../../header/StaffHeader"
 
 const TaskAnalysisTable = () => {
   const { label } = useParams()
@@ -54,12 +48,13 @@ const now=new Date()
   const [productlist, setproductList] = useState([])
   const [achievedproducts, setacheivedProducts] = useState([])
   const [selectedPeriod, setselectedPeriod] = useState("")
+  const [tooltip, setTooltip] = useState(null)
   const { data: branches } = UseFetch("/branch/getBranch")
   const [loggedUserBranches, setLoggeduserBranches] = useState([])
   const { data: taskAnalysisLeads, loading } = UseFetch(
     loggedUser &&
       selectedCompanyBranch &&
-      `/lead/getalltaskAnalysisLeads?selectedBranch=${selectedCompanyBranch}`
+      `/lead/gettaskAnalysisDetails?selectedBranch=${selectedCompanyBranch}&taskName=${encodeURIComponent(label)}`
   )
   const { data: branchProduct } = UseFetch(
     `/product/getallbranchProduct?branch=${selectedCompanyBranch}`
@@ -170,12 +165,12 @@ console.log(filteredselectedCategory)
       console.log(a)
       console.log(taskAnalysisLeads.length)
       console.log(label)
-      const filteredLeads = filterLeadsByLastTaskLabel(taskAnalysisLeads, label)
+      const filteredLeads = taskAnalysisLeads
       const groupedLeads = {}
       let grandTotal = 0 //to hold total across all
 
       filteredLeads.forEach((lead) => {
-        const assignedTo = lead?.allocatedTo?.name
+        const assignedTo = lead?.allocatedTo?.name || "Unassigned"
         const amount = lead?.netAmount || 0
         grandTotal += amount
         if (!groupedLeads[assignedTo]) {
@@ -188,29 +183,6 @@ console.log(filteredselectedCategory)
       setTableData(groupedLeads)
     }
   }, [taskAnalysisLeads])
-  const filterLeadsByLastTaskLabel = (leads, label) => {
-    console.log(label)
-    return leads.filter((lead) => {
-      const logs = lead.activityLog
-      if (!logs || logs.length === 0) return false
-
-      // 🔍 Find LAST log that HAS taskTo field
-      const lastTaskLog = logs
-        .filter(
-          (log) =>
-            log.taskTo !== undefined &&
-            log.taskTo !== null &&
-            log.taskClosed === false &&
-            log.followupClosed === false
-        ) // Only logs WITH taskTo
-        .pop() // Get the LAST one
-
-      // If no logs have taskTo, return false
-      if (!lastTaskLog) return false
-
-      return lastTaskLog.taskId?.taskName.toLowerCase() === label.toLowerCase()
-    })
-  }
   const handleMoreClick = (id, name) => {
     const Datas = targetData?.userWiseResults
     console.log(id)
@@ -321,6 +293,21 @@ console.log("HHH")
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
     return diffDays
   }
+  const TruncatedText = ({ children }) => {
+    const text = children == null || children === "" ? "—" : String(children)
+    return (
+      <span
+        className="block min-w-0 truncate"
+        onMouseEnter={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect()
+          setTooltip({ text, x: rect.left + rect.width / 2, y: rect.top })
+        }}
+        onMouseLeave={() => setTooltip(null)}
+      >
+        {text}
+      </span>
+    )
+  }
   return (
     <div className=" h-full bg-[#ADD8E6]">
       <div className="flex h-full flex-row">
@@ -334,57 +321,6 @@ console.log("HHH")
           setselectedPeriod={setselectedPeriod}
         />
         <div className="flex flex-1 flex-col overflow-hidden ">
-          <header className="flex items-center justify-between bg-[#ADD8E6]">
-            {loggedUser?.role?.toLowerCase() === "admin" ? (
-              <AdminHeader hide={true}/>
-            ) : (
-              <StaffHeader hide={true} />
-            )}
-
-            <div className="flex items-center gap-1.5 bg-[#ADD8E6] pr-3 h-full">
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <Mail size={15} strokeWidth={2.2} />
-              </button>
-              <div className="relative">
-                <button className="rounded-full p-1.5 transition bg-slate-100">
-                  <MessageSquareText size={15} strokeWidth={2.2} />
-                </button>
-                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-red-500" />
-              </div>
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <Settings size={15} strokeWidth={2.2} />
-              </button>
-              {/* <button className="rounded-full p-1.5 transition bg-slate-100">
-                <User size={15} strokeWidth={2.2} />
-              </button> */}
-
-              <div className="relative">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setShowUserMenu((prev) => !prev)
-                  }}
-                  className="rounded-full p-1.5 transition bg-slate-100"
-                >
-                  <User size={15} strokeWidth={2.2} />
-                </button>
-
-                {/* {showUserMenu && (
-                  <div
-                    onClick={(e) => e.stopPropagation()} 
-                    className="absolute right-0 mt-2 w-32 bg-white border border-slate-200 rounded-md shadow-lg z-50"
-                  >
-                    <button
-                      onClick={handleLogout}
-                      className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
-                    >
-                      Logout
-                    </button>
-                  </div>
-                )} */}
-              </div>
-            </div>
-          </header>
           {loading && (
             <div className="w-full h-1 bg-blue-500 animate-pulse"></div>
           )}
@@ -456,43 +392,26 @@ console.log("HHH")
               </div>
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto">
-            <div className="w-full mx-auto px-4 py-3">
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <div className="h-full w-full mx-auto px-4 py-3">
               {tableData && Object.keys(tableData).length > 0 ? (
-                <div className="space-y-4">
-                  {Object.entries(tableData).map(([staffName, leads]) => (
-                    <div
-                      key={staffName}
-                      className="bg-white rounded-lg border border-gray-200 overflow-hidden"
-                    >
-                      <div className="bg-gray-50 px-4 py-1 border-b">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-lg font-semibold text-blue-600">
-                            {staffName}
-                          </h3>
-                          <span className="bg-blue-100 text-blue-800 px-2 py-1 rounded text-sm font-medium">
-                            {leads.length} Lead{leads.length !== 1 ? "s" : ""}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="overflow-x-auto">
-                        <table className="border-collapse border border-gray-400 w-full text-sm ">
-                          <thead className="whitespace-nowrap bg-blue-900 text-white sticky top-0 z-30">
+                <div className="h-full overflow-auto rounded-xl border border-slate-200 bg-white shadow-lg shadow-slate-900/10">
+                  <table className="w-full min-w-[1080px] table-fixed border-collapse text-sm">
+                    <thead className="sticky top-0 z-30 whitespace-nowrap bg-gradient-to-r from-slate-950 via-indigo-950 to-sky-900 text-white shadow-lg shadow-slate-900/30">
                             <tr>
-                              <th className="border border-r-0 border-gray-400 px-4 py-2">
+                              <th className="w-16 border border-r-0 border-gray-400 px-3 py-2">
                                 SNO.
                               </th>
-                              <th className="border border-r-0 border-gray-400 px-4 py-2">
+                              <th className="w-44 border border-r-0 border-gray-400 px-3 py-2">
                                 Name
                               </th>
-                              <th className="border border-r-0 border-l-0 border-gray-400 px-4 py-2 max-w-[200px] min-w-[200px]">
+                              <th className="w-32 border border-r-0 border-l-0 border-gray-400 px-3 py-2">
                                 Mobile
                               </th>
-                              <th className="border border-r-0 border-l-0 border-gray-400 px-4 py-2">
+                              <th className="w-32 border border-r-0 border-l-0 border-gray-400 px-3 py-2">
                                 Phone
                               </th>
-                              <th className="border border-r-0 border-l-0 border-gray-400 px-4 py-2">
+                              <th className="w-48 border border-r-0 border-l-0 border-gray-400 px-3 py-2">
                                 Email
                               </th>
                               <th className="border border-r-0 border-l-0 border-gray-400 px-4 py-2 min-w-[100px]">
@@ -509,12 +428,23 @@ console.log("HHH")
                                 Net Amount
                               </th>
                             </tr>
-                          </thead>
-
-                          <tbody>
-                            {leads.map((item, index) => (
+                    </thead>
+                    <tbody>
+                      {Object.entries(tableData).map(([staffName, leads]) => (
+                        <React.Fragment key={staffName}>
+                          <tr className="bg-gradient-to-r from-violet-50 via-sky-50 to-cyan-50">
+                            <td colSpan={9} className="border-y border-sky-200 px-4 py-2">
+                              <div className="flex items-center justify-between gap-3">
+                                <h3 className="truncate text-base font-bold tracking-wide text-indigo-800">{staffName}</h3>
+                                <span className="shrink-0 rounded-full bg-indigo-600 px-2.5 py-1 text-sm font-semibold text-white shadow-sm shadow-indigo-300">
+                                  {leads.length} Lead{leads.length !== 1 ? "s" : ""}
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                          {leads.map((item, index) => (
                               <React.Fragment key={item._id}>
-                                <tr className="bg-white border border-gray-400 border-b-0 hover:bg-gray-50 transition-colors text-center ">
+                                <tr className="border border-slate-300 border-b-0 bg-white text-center transition-colors hover:bg-sky-50/70">
                                   <td className="px-4 border border-b-0 border-gray-400"></td>
                                   <td
                                     onClick={() =>
@@ -527,23 +457,23 @@ console.log("HHH")
                                     }`}
                                     style={{ lineHeight: "1.5em" }}
                                   >
-                                    {item?.customerName?.customerName}
+                                    <TruncatedText>{item?.customerName?.customerName?.toUpperCase()}</TruncatedText>
                                   </td>
                                   <td className="px-4 text-black">
-                                    {item?.mobile}
+                                    <TruncatedText>{item?.mobile}</TruncatedText>
                                   </td>
                                   <td className="px-4 text-black">
-                                    {item?.phone}
+                                    <TruncatedText>{item?.phone}</TruncatedText>
                                   </td>
                                   <td className="px-4 text-black">
-                                    {item?.email}
+                                    <TruncatedText>{item?.email}</TruncatedText>
                                   </td>
                                   <td className="px-4 text-black">
-                                    {item?.leadId}
+                                    <TruncatedText>{item?.leadId}</TruncatedText>
                                   </td>
-                                  <td className="border border-b-0 border-gray-400 px-4"></td>
+                                  <td className="border border-b-0 border-slate-300 px-4"></td>
 
-                                  <td className="border border-b-0 border-gray-400 px-1 text-yellow-500 font-semibold text-md">
+                                  <td className="border border-b-0 border-slate-300 px-1 text-sm font-semibold text-amber-600">
                                     <button
                                       onClick={() =>
                                         loggedUser.role === "Admin"
@@ -566,33 +496,33 @@ console.log("HHH")
                                               }
                                             )
                                       }
-                                      className="hover:text-blue-500 cursor-pointer transition-colors"
+                                      className="rounded-md px-2 py-0.5 transition-colors hover:bg-amber-50 hover:text-amber-700"
                                     >
                                       View
                                     </button>
                                   </td>
-                                  <td className="border border-b-0 border-gray-400 px-4"></td>
+                                  <td className="border border-b-0 border-slate-300 px-4"></td>
                                 </tr>
 
-                                <tr className="font-semibold bg-gray-200 text-center">
+                                <tr className="bg-slate-100 text-center text-slate-700">
                                   <td className="px-4 border border-b-0 border-t-0 border-gray-400 text-black">
                                     {index + 1}
                                   </td>
-                                  <td className="px-4 text-black">LeadDate</td>
-                                  <td className="px-4 text-black">Due Date</td>
-                                  <td className="px-4 text-black">
+                                  <td className="px-4 font-semibold text-slate-800">LeadDate</td>
+                                  <td className="px-4 font-semibold text-slate-800">Due Date</td>
+                                  <td className="px-4 font-semibold text-slate-800">
                                     Remaing Day's
                                   </td>
-                                  <td className="px-4 text-black">
+                                  <td className="px-4 font-semibold text-slate-800">
                                     Last Comment
                                   </td>
 
                                   <td className="px-4 font-medium"></td>
 
-                                  <td className="border border-t-0 border-b-0 border-gray-400 px-4">
+                                  <td className="border border-t-0 border-b-0 border-slate-300 px-4 font-bold text-slate-900">
                                     {item?.balanceAmount}
                                   </td>
-                                  <td className="border border-t-0 border-b-0 border-gray-400 px-4 text-blue-400 hover:text-blue-500 hover:cursor-pointer">
+                                  <td className="border border-t-0 border-b-0 border-slate-300 px-4 text-sky-600 hover:cursor-pointer hover:text-sky-800">
                                     <button
                                       onClick={() => {
                                         setselectedData(item?.activityLog)
@@ -604,12 +534,12 @@ console.log("HHH")
                                       Event Log
                                     </button>
                                   </td>
-                                  <td className="border border-t-0 border-b-0 border-gray-400 px-4 text-black">
+                                  <td className="border border-t-0 border-b-0 border-slate-300 px-4 font-semibold text-slate-900">
                                     ₹{item.netAmount?.toLocaleString()}
                                   </td>
                                 </tr>
 
-                                <tr className="bg-white text-center">
+                                <tr className="bg-slate-50/70 text-center">
                                   <td className="border border-t-0 border-r-0 border-b-0 border-gray-400 px-4 py-0.5"></td>
                                   <td className="border border-t-0 border-r-0 border-b-0 border-gray-400 px-4 py-0.5 text-black">
                                     {new Date(item.leadDate).toLocaleDateString(
@@ -625,9 +555,9 @@ console.log("HHH")
                                     {getRemainingDays(item.dueDate)} days left
                                   </td>
                                   <td className="border border-t-0 border-r-0 border-l-0 border-b-0 border-gray-400 px-4 py-0.5 text-black">
-                                    {item?.activityLog[
+                                    <TruncatedText>{item?.activityLog[
                                       item?.activityLog?.length - 1
-                                    ]?.remarks || "No comments"}
+                                    ]?.remarks || "No comments"}</TruncatedText>
                                   </td>
                                   <td className="border border-t-0 border-r-0 border-l-0 border-b-0 border-gray-400 px-4 py-0.5 text-black"></td>
                                   <td className="border border-t-0 border-b-0 border-gray-400 px-4 py-0.5"></td>
@@ -636,12 +566,11 @@ console.log("HHH")
                                   <td className="border border-t-0 border-b-0 border-gray-400 px-4 py-0.5"></td>
                                 </tr>
                               </React.Fragment>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  ))}
+                          ))}
+                        </React.Fragment>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               ) : (
                 <div className="bg-white rounded-lg shadow-sm border p-12 text-center">
@@ -886,6 +815,14 @@ console.log("HHH")
 activeUserId={activeUserId}
         />
       </div>
+      {tooltip && (
+        <div
+          className="pointer-events-none fixed z-[100] max-w-xs -translate-x-1/2 -translate-y-full rounded-lg bg-black px-2.5 py-1.5 text-xs font-medium text-white shadow-xl"
+          style={{ left: tooltip.x, top: tooltip.y - 8 }}
+        >
+          {tooltip.text}
+        </div>
+      )}
     </div>
   )
 }

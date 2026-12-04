@@ -122,7 +122,7 @@ export default function LostLeads() {
 console.log(location?.state?.endDate)
   const url = shouldFetch
     ? location?.state?.staffId
-      ? `/lead/lostlead?userId=${loggedUser._id}&role=${loggedUser.role}&selectedBranch=${location?.state?.branchId}&ownlead=${ownLead}&startDate=${formatDateForRequest(lostDateRange.startDate)}&endDate=${formatDateForRequest(lostDateRange.endDate)}`
+      ? `/lead/lostlead?userId=${loggedUser._id}&role=${loggedUser.role}&selectedBranch=${location?.state?.branchId}&staffId=${location?.state?.staffId}&ownlead=${ownLead}&startDate=${formatDateForRequest(lostDateRange.startDate)}&endDate=${formatDateForRequest(lostDateRange.endDate)}`
       : `/lead/lostlead?userId=${loggedUser._id}&role=${loggedUser.role}&selectedBranch=${selectedCompanyBranch}&ownlead=${ownLead}&startDate=${formatDateForRequest(lostDateRange.startDate)}&endDate=${formatDateForRequest(lostDateRange.endDate)}`
     : null
   console.log(selectedCompanyBranch)
