@@ -6202,6 +6202,7 @@ import Customer from "../model/secondaryUser/customerSchema.js"
 
 import { getStaffSolvedCallCounts } from "../helper/staffHighestandlowestsolvedcallscount.js"
 import LeadMaster from "../model/primaryUser/leadmasterSchema.js"
+import Branch from "../model/primaryUser/branchSchema.js"
 import { PreviousmonthLeavesummary } from "../helper/previousMonthleaveSummary.js"
 import mongoose from "mongoose"
 
@@ -6218,6 +6219,45 @@ import generateToken from "../utils/generateToken.js"
 import LeaveRequest from "../model/primaryUser/leaveRequestSchema.js"
 import CallRegistration from "../model/secondaryUser/CallRegistrationSchema.js"
 import { sendPasswordResetEmail } from "../helper/passwordResetEmail.js"
+
+export const getStaffSidebarBranches = async (staff) => {
+  const selected = Array.isArray(staff?.selected) ? staff.selected : []
+  const directBranchIds = [...new Set(selected.map(({ branch_id }) => branch_id).filter(Boolean).map(String))]
+  const companyIds = selected.map(({ company_id }) => company_id).filter(Boolean)
+
+  if (!staff?._id || companyIds.length === 0) return selected
+
+  const historicalBranchIds = await LeadMaster.distinct("leadBranch", {
+    leadBranch: { $ne: null },
+    activityLog: {
+      $elemMatch: {
+        taskallocatedTo: staff._id,
+        taskallocatedToModel: "Staff"
+      }
+    }
+  })
+
+  const branches = await Branch.find({
+    _id: { $in: [...directBranchIds, ...historicalBranchIds] },
+    companyName: { $in: companyIds },
+    branchName: { $regex: /\S/ }
+  })
+    .select("_id companyName branchName")
+    .sort({ branchName: 1, _id: 1 })
+    .lean()
+
+  const branchesById = new Map(branches.map((branch) => [String(branch._id), branch]))
+  const toSelection = (branch) => ({
+    company_id: branch.companyName,
+    branch_id: branch._id,
+    branchName: branch.branchName
+  })
+
+  return [
+    ...directBranchIds.map((branchId) => branchesById.get(branchId)).filter(Boolean).map(toSelection),
+    ...branches.filter((branch) => !directBranchIds.includes(String(branch._id))).map(toSelection)
+  ]
+}
 
 
 const LEAVE_CATEGORY_MAP = {
@@ -7544,6 +7584,7 @@ export const Login = async (req, res) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
     let user = null
+    let isStaff = false
     let branch = null
 
     if (emailRegex.test(trimmedLogin)) {
@@ -7555,6 +7596,7 @@ export const Login = async (req, res) => {
         user = await Staff.findOne({ email: trimmedLogin })
           .populate({ path: "department", select: "department code" })
           .lean()
+        isStaff = Boolean(user)
       }
     } else {
       user = await Admin.findOne({ mobile: trimmedLogin })
@@ -7565,6 +7607,7 @@ export const Login = async (req, res) => {
         user = await Staff.findOne({ mobile: trimmedLogin })
           .populate({ path: "department", select: "department code" })
           .lean()
+        isStaff = Boolean(user)
       }
     }
 
@@ -7610,6 +7653,9 @@ export const Login = async (req, res) => {
     const leavemasterdata = await Leavemaster.find({})
     if (token) {
       const { password, ...userwithoutpassword } = user
+      if (isStaff) {
+        userwithoutpassword.leadAccessibleBranches = await getStaffSidebarBranches(user)
+      }
 
 
       return res.status(200).json({

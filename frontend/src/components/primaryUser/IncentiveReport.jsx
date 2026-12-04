@@ -143,7 +143,7 @@ export default function IncentiveReport({ selectedYear, selectedPeriod }) {
   }, [selectedBranch]);
 
   const branchOptions = useMemo(() => {
-    const options = (loggeduser?.selected || [])
+    const options = (loggeduser?.leadAccessibleBranches || loggeduser?.selected || [])
       .filter((branch) => branch?.branch_id)
       .map((branch) => ({ id: branch.branch_id, label: branch.branchName }));
 

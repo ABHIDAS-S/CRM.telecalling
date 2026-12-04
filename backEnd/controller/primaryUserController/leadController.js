@@ -10718,6 +10718,13 @@ const getOptimizedAllocationLeads = async ({ status, branchObjectId }) => {
   if (status === "Pending") return leads;
 
   return leads.map((lead) => {
+    const isFollowUpActivity = (log) => {
+      const taskName = log?.taskTo || log?.taskId?.taskName || log?.taskBy?.taskName || "";
+      return String(taskName).trim().toLowerCase().replace(/\s+/g, "") === "followup";
+    };
+    const latestFollowUp = [...(lead.activityLog || [])]
+      .reverse()
+      .find((log) => isFollowUpActivity(log) && (log?.submittedUser || log?.taskallocatedTo));
     const latestAllocation = [...(lead.activityLog || [])]
       .reverse()
       .find(
@@ -10729,7 +10736,7 @@ const getOptimizedAllocationLeads = async ({ status, branchObjectId }) => {
 
     return {
       ...lead,
-      allocatedTo: latestAllocation?.taskallocatedTo || null,
+      allocatedTo: latestFollowUp?.taskallocatedTo || latestFollowUp?.submittedUser || latestAllocation?.taskallocatedTo || null,
       allocatedBy: latestAllocation?.taskallocatedBy || null,
     };
   });

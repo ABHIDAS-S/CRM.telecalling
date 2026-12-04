@@ -13,6 +13,7 @@ import jwt from "jsonwebtoken";
 import authMiddleware from "../middleware/authMiddleware.js";
 import { getLeadAssignments, updateLeadAssignment } from "../controller/primaryUserController/leadAssignmentController.js";
 import { getIncentiveLeads, getIncentiveReport } from "../controller/primaryUserController/targetController.js";
+import { getStaffSidebarBranches } from "../controller/authController.js";
 import Lead from "../model/primaryUser/leadmasterSchema.js";
 import Branch from "../model/primaryUser/branchSchema.js";
 import Task from "../model/primaryUser/taskSchema.js";
@@ -74,9 +75,10 @@ after(async () => {
 
 beforeEach(async () => {
   await Promise.all([Lead, Branch, Task, Product, TargetConfiguration, Staff, Admin].map((model) => model.deleteMany({})));
-  ids = Object.fromEntries(["lead", "branch", "otherBranch", "company", "otherCompany", "admin", "editor", "old", "replacement", "outsider", "inactive", "task", "otherTask", "first", "second", "product", "category"].map((key) => [key, oid()]));
+  ids = Object.fromEntries(["lead", "branch", "historicBranch", "otherBranch", "company", "otherCompany", "admin", "editor", "old", "replacement", "outsider", "inactive", "task", "otherTask", "first", "second", "product", "category"].map((key) => [key, oid()]));
   await Branch.collection.insertMany([
     { _id: ids.branch, companyName: ids.company, branchName: "Main" },
+    { _id: ids.historicBranch, companyName: ids.company, branchName: "Historic" },
     { _id: ids.otherBranch, companyName: ids.otherCompany, branchName: "Other" },
   ]);
   await Admin.collection.insertOne({ _id: ids.admin, role: "Admin", name: "Admin" });
@@ -112,6 +114,36 @@ async function patchOptions(overrides = {}) {
   const details = await request(path());
   return { method: "PATCH", body: { userId: String(ids.replacement), userModel: "Staff", expected: details.data.assignments[0].expected, ...overrides } };
 }
+
+test("staff sidebar branches include direct and historical allocations without duplicates or other-company branches", async () => {
+  await Lead.collection.insertMany([
+    {
+      leadId: "LEAD-HISTORIC", leadBranch: ids.historicBranch,
+      activityLog: [
+        { taskallocatedTo: ids.old, taskallocatedToModel: "Staff", taskClosed: true },
+        { taskallocatedTo: ids.replacement, taskallocatedToModel: "Staff" },
+      ],
+    },
+    {
+      leadId: "LEAD-OTHER-COMPANY", leadBranch: ids.otherBranch,
+      activityLog: [{ taskallocatedTo: ids.old, taskallocatedToModel: "Staff" }],
+    },
+  ]);
+
+  const old = await Staff.findById(ids.old).lean();
+  const replacement = await Staff.findById(ids.replacement).lean();
+  const outsider = await Staff.findById(ids.outsider).lean();
+  const oldBranches = await getStaffSidebarBranches(old);
+  const replacementBranches = await getStaffSidebarBranches(replacement);
+  const outsiderBranches = await getStaffSidebarBranches(outsider);
+  const branchIds = oldBranches.map((branch) => String(branch.branch_id));
+
+  assert.deepEqual(branchIds.sort(), [String(ids.branch), String(ids.historicBranch)].sort());
+  assert.equal(branchIds.filter((branchId) => branchId === String(ids.branch)).length, 1);
+  assert.equal(replacementBranches.some((branch) => String(branch.branch_id) === String(ids.historicBranch)), true);
+  assert.equal(oldBranches.some((branch) => String(branch.branch_id) === String(ids.otherBranch)), false);
+  assert.equal(outsiderBranches.some((branch) => String(branch.branch_id) === String(ids.historicBranch)), false);
+});
 
 test("authentication and database permissions reject missing auth and ordinary staff", async () => {
   assert.equal((await request(path(), { actor: null })).status, 401);

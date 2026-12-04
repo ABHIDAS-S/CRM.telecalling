@@ -1498,7 +1498,7 @@ const LeadFollowUp = () => {
         }))
       }
     } else {
-      branchesForUser = (user.selected || []).map((branch) => ({
+      branchesForUser = (user.leadAccessibleBranches || user.selected || []).map((branch) => ({
         value: branch.branch_id,
         label: branch.branchName
       }))
@@ -2737,6 +2737,11 @@ console.log("hhh")
 
     const email = String(item?.email ?? "")
     const shouldShowTooltipEmail = email.length > 5
+    const product = item?.leadFor?.[0]?.productorServiceId
+    const productName = String(
+      product?.productName ?? product?.serviceName ?? product?.shortName ?? ""
+    ).trim()
+    const productDisplayName = String(product?.shortName ?? productName).toUpperCase()
 
     return (
       <>
@@ -2776,17 +2781,14 @@ console.log("hhh")
             {item?.mobile}
           </td>
           <td className="px-3 py-2 text-sm border border-gray-300 max-w-[200px] whitespace-nowrap">
-            <div className="relative group">
-              <span className="block truncate text-xs uppercase text-red-600 font-medium">
+            <div className="relative group max-w-[150px]">
+              <span tabIndex={0} className="block cursor-pointer truncate whitespace-nowrap text-xs uppercase text-red-600 font-medium">
                 {lastLog?.remarks || "-"}
               </span>
               {lastLog?.remarks && (
-                <div className="pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 z-20 hidden group-hover:block">
-                  <div className="max-w-xs rounded-md bg-[#ADD8E6] px-2.5 py-1.5 shadow-lg border border-blue-200">
-                    <p className="text-[11px] leading-snug text-slate-700">
-                      {lastLog.remarks}
-                    </p>
-                  </div>
+                <div className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-56 max-w-[calc(100vw-2rem)] translate-y-1 break-all rounded-xl border border-sky-300/20 bg-gradient-to-br from-slate-900 to-slate-800 px-3 py-2 text-xs font-medium leading-snug text-white opacity-0 shadow-xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 whitespace-normal">
+                  {lastLog.remarks}
+                  <div className="absolute -bottom-1 left-4 h-2 w-2 rotate-45 border-b border-r border-sky-300/20 bg-slate-800" />
                 </div>
               )}
             </div>
@@ -2935,7 +2937,7 @@ console.log("hhh")
                   <span>Email</span>
                 </div>
               </td>
-              <td className="px-3 py-1 border border-gray-300 bg-gray-100 text-gray-600">
+              <td className="w-[140px] max-w-[140px] px-3 py-1 border border-gray-300 bg-gray-100 text-gray-600">
                 <div className="flex items-center gap-1">
                   <Package className="w-3.5 h-3.5" />
                   <span>Product Name</span>
@@ -2991,10 +2993,22 @@ console.log("hhh")
                 </div>
               </td>
 
-              <td className="px-3 py-1.5 border border-gray-300 text-blue-500 font-medium whitespace-nowrap">
-                {item?.leadFor[0]?.productorServiceId?.shortName?.toUpperCase() ||
-                  item?.leadFor[0]?.productorServiceId?.productName?.toUpperCase() ||
-                  "-"}
+              <td className="w-[140px] max-w-[140px] px-3 py-1.5 border border-gray-300 text-blue-500 font-medium">
+                <div className="relative group w-[116px] max-w-full">
+                  <span
+                    tabIndex={0}
+                    className="block cursor-pointer truncate whitespace-nowrap"
+                    aria-label={productName || "No product name"}
+                  >
+                    {productDisplayName || "-"}
+                  </span>
+                  {productName && (
+                    <div className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-max max-w-xs translate-y-1 rounded-xl border border-sky-300/20 bg-gradient-to-br from-slate-900 to-slate-800 px-3 py-2 text-xs font-medium leading-snug text-white opacity-0 shadow-xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 whitespace-normal">
+                      {productName}
+                      <div className="absolute -bottom-1 left-4 h-2 w-2 rotate-45 border-b border-r border-sky-300/20 bg-slate-800" />
+                    </div>
+                  )}
+                </div>
               </td>
             </tr>
           </>

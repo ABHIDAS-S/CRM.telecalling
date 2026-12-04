@@ -6,7 +6,7 @@ import {
   getLocalStorageItem,
   setLocalStorageItem
 } from "../../helper/localstorage"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { setsliceselectedBranch } from "../../../slices/companyBranchSlice.js"
 // import {setselected}
 import { useSelector } from "react-redux"
@@ -49,6 +49,7 @@ export const StaticSidebar = ({
   // console.log(onpasswordClick)
   const now = new Date()
   const navigate = useNavigate()
+  const location = useLocation()
   const dispatch = useDispatch()
   const [categorylist, setcategorylist] = useState([])
   console.log(categorylist)
@@ -257,13 +258,17 @@ export const StaticSidebar = ({
     if (!user) return
 
     console.log(user)
-    const uniqueBranches = (user.selected || []).map((branch) => ({
+    const isLeadRelatedRoute = /ownlead|leadfollowup|leadallocation|reallocation|closedleads|leadreport|productwiseleadreport|taskanalysis|incentivereport|marketingdashboard|researchanddevelopment|taskpending|leadtask|workallocation/i.test(location.pathname)
+    const accessibleBranches = isLeadRelatedRoute
+      ? user.leadAccessibleBranches || user.selected || []
+      : user.selected || []
+    const uniqueBranches = accessibleBranches.map((branch) => ({
       id: branch.branch_id,
       label: branch.branchName
     }))
     console.log(uniqueBranches)
     setbranchOptions(uniqueBranches)
-  }, [branchlist, user])
+  }, [branchlist, location.pathname, user])
   console.log(branchOptions)
   useEffect(() => {
     // A filter change briefly has no result; retain the previous sidebar

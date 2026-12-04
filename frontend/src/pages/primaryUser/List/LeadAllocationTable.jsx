@@ -20,7 +20,8 @@ import {
   ChevronRight,
   Eye,
   ChevronDown,
-  BellRing
+  BellRing,
+  Search
 } from "lucide-react"
 import NodataAvailable from "../../../components/NodataAvailable"
 import AdminHeader from "../../../header/AdminHeader"
@@ -81,6 +82,7 @@ console.log(reduxselectedBranch)
   const [loggedUser, setLoggedUser] = useState(null)
   const [selectedItem, setSelectedItem] = useState(null)
   const [tableData, setTableData] = useState([])
+  const [staffSearch, setStaffSearch] = useState("")
   const [activeUserId, setActiveUserId] = useState(null)
   const [selectedData, setselectedData] = useState([])
   console.log(selectedData)
@@ -201,7 +203,7 @@ console.log(leadPendinglist)
           setSelectedCompanyBranch(loggeduserBranches[0].value)
         }
       } else {
-        const loggeduserBranches = loggedUser.selected.map((item) => {
+        const loggeduserBranches = (loggedUser.leadAccessibleBranches || loggedUser.selected).map((item) => {
           return { value: item.branch_id, label: item.branchName }
         })
         setLoggeduserBranches(loggeduserBranches)
@@ -210,19 +212,12 @@ console.log(leadPendinglist)
     }
   }, [loggedUser, branches])
   useEffect(() => {
-    if (alluserdata && reduxselectedBranch) {
+    if (alluserdata) {
       const { allusers = [], allAdmins = [] } = alluserdata
 
       // Combine allusers and allAdmins
       console.log(allusers)
-      // const filter = allusers.filter((staff) =>
-      //   staff.selected.some((s) => selectedCompanyBranch === s.branch_id)
-      // )
-      const filter = allusers.filter(
-        (staff) =>
-          staff.isVerified === true &&
-          staff.selected.some((s) => reduxselectedBranch === s.branch_id)
-      )
+      const filter = allusers.filter((staff) => staff.isVerified === true)
       console.log(filter)
       const combinedUsers = [...filter, ...allAdmins]
       setAllocationOptions(
@@ -232,7 +227,7 @@ console.log(leadPendinglist)
         }))
       )
     }
-  }, [alluserdata, reduxselectedBranch])
+  }, [alluserdata])
   const getgroupingData = (data) => {
     const groupedLeads = {}
     let grandTotal = 0
@@ -709,16 +704,17 @@ console.log("hhhh")
   //   };
   // };
   const getSelectedAllocateOption = (item) => {
-    console.log(item)
-const itemid=item?.allocatedTo?.id??item?.allocatedTo?._id
-    if (!itemid) return null
-    console.log(item)
-    return (
-      allocationOptions.find((opt) => opt.value === item.allocatedTo.id||opt.value===item.allocatedTo?._id) || {
-        value: item?.allocatedTo?.id||item?.allocatedTo?._id,
-        label: item.allocatedTo.name
-      }
-    )
+    const selectedOption = selectedAllocates[item._id]
+    if (selectedOption) return selectedOption
+
+    const allocatedTo = item?.allocatedTo
+    const staffId = allocatedTo?.id ?? allocatedTo?._id ?? allocatedTo
+    if (!staffId) return null
+
+    return allocationOptions.find((option) => String(option.value) === String(staffId)) || {
+      value: String(staffId),
+      label: allocatedTo?.name || "Assigned staff"
+    }
   }
   console.log(
     getSelectedAllocateOption({
@@ -861,6 +857,9 @@ const itemid=item?.allocatedTo?.id??item?.allocatedTo?._id
   console.log(formData)
   console.log(tasks)
   console.log(reduxselectedBranch)
+  const filteredStaffEntries = Object.entries(tableData || {}).filter(([staffName]) =>
+    String(staffName || "").toLowerCase().includes(staffSearch.trim().toLowerCase())
+  )
   return (
     <div className="flex h-full overflow-hidden bg-[#ADD8E6]">
       {/* <StaticSidebar
@@ -946,6 +945,17 @@ const itemid=item?.allocatedTo?.id??item?.allocatedTo?._id
               <p className="hidden text-[11px] text-slate-300 lg:block">Review and assign incoming leads.</p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <label className="relative block">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                <input
+                  type="search"
+                  value={staffSearch}
+                  onChange={(event) => setStaffSearch(event.target.value)}
+                  placeholder="Search staff"
+                  aria-label="Search staff"
+                  className="w-36 rounded-lg border border-white/15 bg-white/10 py-1.5 pl-8 pr-2.5 text-xs text-white placeholder:text-slate-300 outline-none transition focus:border-sky-300 focus:ring-2 focus:ring-sky-300/40 sm:w-44"
+                />
+              </label>
               {/* Branch Dropdown */}
               {/* <select
                 onChange={(e) => {
@@ -997,9 +1007,9 @@ const itemid=item?.allocatedTo?.id??item?.allocatedTo?._id
             <div>
               {loading || toggleLoading ? (
                 <SkeletonTable rows={5} columns={8} />
-              ) : tableData && Object.keys(tableData).length > 0 ? (
+              ) : filteredStaffEntries.length > 0 ? (
                 <div className="space-y-3">
-                  {Object.entries(tableData).map(([staffName, leads]) => (
+                  {filteredStaffEntries.map(([staffName, leads]) => (
                     <div
                       key={staffName}
                       className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_4px_16px_rgba(15,23,42,0.08)]"
@@ -1382,8 +1392,8 @@ const itemid=item?.allocatedTo?.id??item?.allocatedTo?._id
                 </div>
               ) : (
                 <NodataAvailable
-                  title="No data available"
-                  message="There are no leads to display for the selected filters or date range."
+                  title={staffSearch ? "No staff found" : "No data available"}
+                  message={staffSearch ? "No allocated staff matches your search." : "There are no leads to display for the selected filters or date range."}
                 />
               )}
             </div>
