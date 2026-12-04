@@ -8298,21 +8298,23 @@ export const LeaveApply = async (req, res) => {
   try {
 
     console.log("pppppppppppppppppppppppppppppppp")
+    const existingLeave = leaveId
+      ? await LeaveRequest.findOne({ _id: leaveId, userId: objectId })
+      : null
     const existingDateLeave = await LeaveRequest.find({
-
       leaveDate,
-      userId: objectId
+      userId: objectId,
+      ...(leaveId && { _id: { $ne: leaveId } })
     })
-    const filteredLeave = existingDateLeave?.filter((leave) => leave._id.equals(leaveId))
     console.log("iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii")
 
-    if (filteredLeave && filteredLeave.length) {
+    if (leaveId && !existingLeave) {
+      return res.status(404).json({ message: "Leave request not found" })
+    }
+
+    if (existingLeave) {
       if (existingDateLeave.some((item) => item.leaveType === "Half Day") && leaveType === "Full Day") {
-        if (existingDateLeave.length > 1) {
-          return res.status(201).json({ message: "Cannot change to Full Day leave as there is already a Half Day leaves for this date!!" })
-        }
-
-
+        return res.status(201).json({ message: "Cannot change to Full Day leave as there is already a Half Day leave for this date." })
       }
       if (
         prevCategory &&
@@ -8321,11 +8323,11 @@ export const LeaveApply = async (req, res) => {
         prevCategory !== formData.leaveCategory
       ) {
         let remainingToAdd =
-          filteredLeave[0].leaveType === "Full Day" ? 1 : 0.5
-        const year = new Date(filteredLeave[0].leaveDate).getFullYear()
+          existingLeave.leaveType === "Full Day" ? 1 : 0.5
+        const year = new Date(existingLeave.leaveDate).getFullYear()
 
         const compensatoryLeaves = await CompensatoryLeave.find({
-          userId: filteredLeave[0].userId,
+          userId: existingLeave.userId,
           year,
           value: { $lt: 1 }
         }).sort({ value: -1 })
@@ -8348,15 +8350,15 @@ export const LeaveApply = async (req, res) => {
         prevCategory === formData.leaveCategory
       ) {
         const existingValue =
-          filteredLeave[0].leaveType === "Full Day" ? 1 : 0.5
+          existingLeave.leaveType === "Full Day" ? 1 : 0.5
         const currentValue = leaveType === "Full Day" ? 1 : 0.5
 
         if (existingValue > currentValue) {
           //change from full day to half day add value  on compensatory leave
-          const year = new Date(existingDateLeave.leaveDate).getFullYear()
+          const year = new Date(existingLeave.leaveDate).getFullYear()
           let remainingToAdd = currentValue
           const compensatoryLeaves = await CompensatoryLeave.find({
-            userId: filteredLeave[0].userId,
+            userId: existingLeave.userId,
             year,
             value: { $lt: 1 }
           }).sort({ value: -1 })
@@ -8374,10 +8376,10 @@ export const LeaveApply = async (req, res) => {
           }
         } else if (existingValue < currentValue) {
           //change from half day to  full day substract value on compensatory leave
-          const year = new Date(filteredLeave[0].leaveDate).getFullYear()
+          const year = new Date(existingLeave.leaveDate).getFullYear()
           const leaveValue = existingValue
           const compensatoryLeave = await CompensatoryLeave.find({
-            userId: filteredLeave[0].userId,
+            userId: existingLeave.userId,
             value: { $gt: 0 },
             year
           }).sort({ createdAt: 1 })
@@ -8396,10 +8398,10 @@ export const LeaveApply = async (req, res) => {
         formData.leaveCategory === "compensatory Leave" &&
         formData.leaveCategory !== prevCategory
       ) {
-        const year = new Date(existingDateLeave.leaveDate).getFullYear()
+        const year = new Date(existingLeave.leaveDate).getFullYear()
         const leaveValue = leaveType === "Full Day" ? 1 : 0.5
         const compensatoryLeave = await CompensatoryLeave.find({
-          userId: filteredLeave[0].userId,
+          userId: existingLeave.userId,
           value: { $gt: 0 },
           year
         }).sort({ createdAt: 1 })
@@ -8415,7 +8417,7 @@ export const LeaveApply = async (req, res) => {
       }
 
       const updatedLeave = await LeaveRequest.findByIdAndUpdate(
-        filteredLeave[0]._id, // Use the existing leave's ID
+        existingLeave._id, // Use the existing leave's ID
         {
           leaveDate, // Update fields with formData
           leaveType,
