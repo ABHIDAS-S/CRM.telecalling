@@ -218,16 +218,12 @@ const ReallocationTable = () => {
     }
   }, [loggedUser, branches])
   useEffect(() => {
-    if (data && selectedCompanyBranch) {
+    if (data) {
       const { allusers = [], allAdmins = [] } = data
 
       // Combine allusers and allAdmins
 
-      const filter = allusers.filter(
-        (staff) =>
-          staff.isVerified === true 
-          // staff.selected.some((s) => selectedCompanyBranch === s.branch_id)
-      )
+      const filter = allusers.filter((staff) => staff.isVerified === true)
       const combinedUsers = [...filter, ...allAdmins]
       setAllocationOptions(
         combinedUsers.map((item) => ({
@@ -247,7 +243,7 @@ const ReallocationTable = () => {
           .map((staff) => ({ value: staff._id, label: staff.name }))
       )
     }
-  }, [data, selectedCompanyBranch])
+  }, [data])
   useEffect(() => {
     // Clear branch-specific rows and row selections before the next branch's
     // request completes so the old branch can never remain on screen.
