@@ -56,7 +56,6 @@ console.log(reduxselectedBranch)
   const [drillDown, setDrillDown] = useState(false)
   const [activeUserId, setActiveUserId] = useState(null)
   const [userbranches, setuserBranches] = useState([])
-  const [selectedBranch, setselectedBranch] = useState(null)
   const [selectedUserName, setselecteduserName] = useState(null)
   const [selectedCategory, setselectedCategory] = useState(null)
   const [selectedDatapopup, setselectedDataPopup] = useState({})
@@ -79,13 +78,6 @@ console.log(range)
     const userData = getLocalStorageItem("user")
     setloggeduser(userData)
     if (!userData?.selected?.length) return
-    if (location?.state) {
-      console.log("hh")
-      setselectedBranch(location?.state?.selectedBranch)
-    } else {
-      setselectedBranch(userData.selected[0]?.branch_id)
-    }
-
     const branches = userData.selected.map((branch) => ({
       id: branch.branch_id,
       branchName: branch.branchName
@@ -127,7 +119,7 @@ console.log("response.data",response.data.data)
 
     staleTime: 1000 * 60 * 5 // 5 minutes
   })
-console.log(selectedBranch)
+
   console.log(report)
   console.log(filterRange.lastDay)
   console.log(filterRange.firstDay)
@@ -212,7 +204,7 @@ console.log(selectedBranch)
   console.log(report?.re)
   // Aggregate staff data when report or branch changes
   useEffect(() => {
-    if (!report || !selectedBranch) return
+    if (!report || !reduxselectedBranch) return
 
     const rows = Array.isArray(report.re) ? report.re : []
     const staffMap = {}
@@ -577,67 +569,9 @@ console.log("hhhhh")
   return (
     <div className="h-full bg-[#ADD8E6]">
       <div className="flex h-full flex-row">
-        {/* <StaticSidebar
-          handleMoreClick={handleMoreClick}
-          selectedCompanyBranch={selectedBranch}
-          setselectedCompanyBranch={setselectedBranch}
-          parenttargetData={settargetData}
-          parentperiodmode={periodMode}
-          parentyear={selectedYear}
-          setselectedPeriod={setselectedPeriod}
-        /> */}
+    
         <div className="flex flex-1 flex-col overflow-hidden">
-          {/* <header className="flex items-center justify-between bg-[#ADD8E6]">
-            {loggeduser?.role?.toLowerCase() === "admin" ? (
-              <AdminHeader hide={true} />
-            ) : (
-              <StaffHeader hide={true} />
-            )}
-
-            <div className="flex items-center gap-1.5  bg-[#ADD8E6] pr-3 h-full">
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <Mail size={15} strokeWidth={2.2} />
-              </button>
-              <div className="relative">
-                <button className="rounded-full p-1.5 transition bg-slate-100">
-                  <MessageSquareText size={15} strokeWidth={2.2} />
-                </button>
-                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-red-500" />
-              </div>
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <Settings size={15} strokeWidth={2.2} />
-              </button>
-              <button className="rounded-full p-1.5 transition bg-slate-100">
-                <User size={15} strokeWidth={2.2} />
-              </button>
-
-              <div className="relative">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setShowUserMenu((prev) => !prev)
-                  }}
-                  className="rounded-full p-1.5 transition bg-slate-100"
-                >
-                  <User size={15} strokeWidth={2.2} />
-                </button>
-
-                {showUserMenu && (
-                  <div
-                    onClick={(e) => e.stopPropagation()} 
-                    className="absolute right-0 mt-2 w-32 bg-white border border-slate-200 rounded-md shadow-lg z-50"
-                  >
-                    <button
-                      onClick={handleLogout}
-                      className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
-                    >
-                      Logout
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </header> */}
+        
           {/* MAIN CONTAINER */}
           <div className="h-full flex flex-col overflow-hidden">
             {/* ================= HEADER ================= */}

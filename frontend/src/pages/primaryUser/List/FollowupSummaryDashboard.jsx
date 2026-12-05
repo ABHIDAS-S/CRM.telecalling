@@ -179,13 +179,15 @@ useEffect(() => {
     if (followup) {
       console.log(followup)
       const filteredbranchwisedata = followup.filter((item) =>
-        item.branchIds.includes(selectedBranch)
+        item.branchIds?.some(
+          (branchId) => String(branchId) === String(selectedBranch)
+        )
       )
       console.log(filteredbranchwisedata)
 
       setData(filteredbranchwisedata)
     }
-  }, [followup])
+  }, [followup, selectedBranch])
   console.log(data)
   const headersName = [
     "Staff",

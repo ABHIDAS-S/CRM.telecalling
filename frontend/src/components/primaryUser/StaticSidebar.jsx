@@ -258,7 +258,7 @@ export const StaticSidebar = ({
     if (!user) return
 
     console.log(user)
-    const isLeadRelatedRoute = /ownlead|leadfollowup|leadallocation|reallocation|closedleads|leadreport|productwiseleadreport|taskanalysis|incentivereport|marketingdashboard|researchanddevelopment|taskpending|leadtask|workallocation/i.test(location.pathname)
+    const isLeadRelatedRoute = /ownedLeadlist|leadfollowup|leadReallocation|lostLeads|leadallocation|reallocation|closed-leads|follow-up-summary|leadreport|product-wise-report|sales-funel|collectionUpdate|taskanalysis|incentivereport|markettingdashboard|researchandDevelopment|leadtask|workallocation/i.test(location.pathname)
     const accessibleBranches = isLeadRelatedRoute
       ? user.leadAccessibleBranches || user.selected || []
       : user.selected || []

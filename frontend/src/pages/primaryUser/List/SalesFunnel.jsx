@@ -54,7 +54,6 @@ console.log(reduxselectedBranch)
   })
   const [data, setData] = useState([])
   const [loggedUser, setloggedUser] = useState(null)
-  const [selectedcompanyBranch, setselectedCompanyBranch] = useState(null)
   const [selectedUserName, setselecteduserName] = useState(null)
   const [selectedCategory, setselectedCategory] = useState(null)
   const [selectedDatapopup, setselectedDataPopup] = useState({})
@@ -150,10 +149,10 @@ console.log(filteredselectedCategory)
     const userData = getLocalStorageItem("user")
     console.log(userData)
     setloggedUser(userData)
-    setselectedCompanyBranch(userData.selected[0].branch_id)
   }, [])
   const { data: branchProduct } = UseFetch(
-    `/product/getallbranchProduct?branch=${selectedcompanyBranch}`
+    reduxselectedBranch &&
+      `/product/getallbranchProduct?branch=${reduxselectedBranch}`
   )
   console.log(salesfunnel)
   // const { data: followup } = UseFetch(
