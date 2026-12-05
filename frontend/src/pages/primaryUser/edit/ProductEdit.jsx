@@ -39,16 +39,19 @@ function ProductEdit() {
     }
   }
   return (
-    <div>
-      <ProductAdd
-        process="edit"
-        handleEditedData={handleSubmit}
-        product={product}
-        selected={selected}
-        index={index}
-        item={item}
-      />
-    </div>
+    <main className="min-h-full bg-[#ADD8E6] p-3 sm:p-4 lg:p-5">
+      <div className="mx-auto max-w-7xl">
+        <ProductAdd
+          process="edit"
+          handleEditedData={handleSubmit}
+          product={product}
+          selected={selected}
+          index={index}
+          item={item}
+          showHeading={false}
+        />
+      </div>
+    </main>
   )
 }
 

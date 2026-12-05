@@ -1,8 +1,81 @@
-import { useEffect, useState, useMemo } from "react"
+import { useEffect, useState, useMemo, useRef } from "react"
 import { useForm } from "react-hook-form"
 import UseFetch from "../../hooks/useFetch"
 import { toast } from "react-toastify"
-import { Trash2, Building2, MapPin } from "lucide-react"
+import {
+  ChevronDown,
+  Info,
+  Link2,
+  Plus,
+  RotateCcw,
+  Save,
+  Settings2,
+  Tags,
+  Trash2
+} from "lucide-react"
+
+const CustomSelect = ({ id, value, options, placeholder, onChange }) => {
+  const [open, setOpen] = useState(false)
+  const selectRef = useRef(null)
+  const selectedOption = options.find(
+    (option) => String(option.value) === String(value)
+  )
+
+  useEffect(() => {
+    const closeSelect = (event) => {
+      if (!selectRef.current?.contains(event.target)) setOpen(false)
+    }
+    document.addEventListener("mousedown", closeSelect)
+    return () => document.removeEventListener("mousedown", closeSelect)
+  }, [])
+
+  return (
+    <div ref={selectRef} className="relative mt-0.5">
+      <button
+        id={id}
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        className="flex h-7 w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-2 text-left text-[11px] font-medium text-slate-700 transition hover:border-blue-300 hover:bg-white focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
+      >
+        <span className={selectedOption ? "truncate" : "truncate text-slate-400"}>
+          {selectedOption?.label || placeholder}
+        </span>
+        <ChevronDown
+          size={13}
+          className={`ml-2 shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-[calc(100%+4px)] z-30 max-h-40 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl ring-4 ring-slate-100">
+          {options.length ? (
+            options.map((option) => {
+              const active = String(option.value) === String(value)
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => {
+                    onChange(option.value)
+                    setOpen(false)
+                  }}
+                  className={`flex w-full items-center rounded-md px-2 py-1.5 text-left text-[11px] transition ${
+                    active
+                      ? "bg-blue-600 font-semibold text-white"
+                      : "text-slate-700 hover:bg-blue-50"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              )
+            })
+          ) : (
+            <p className="px-2 py-1.5 text-[11px] text-slate-400">No options available</p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 const ProductAdd = ({
   process,
@@ -18,6 +91,7 @@ const ProductAdd = ({
   const {
     register,
     handleSubmit,
+    reset,
     setValue,
     watch,
     formState: { errors }
@@ -39,6 +113,7 @@ const ProductAdd = ({
   // State to toggle the table
   const [editState, seteditState] = useState(true)
   const [showServices, setShowServices] = useState(false)
+  const defaultServicesRef = useRef(null)
   const [servicelist, setservicelist] = useState([])
   console.log(servicelist)
   console.log(servicelist)
@@ -100,6 +175,16 @@ const ProductAdd = ({
     }
   }, [services])
   useEffect(() => {
+    const closeServices = (event) => {
+      if (!defaultServicesRef.current?.contains(event.target)) {
+        setShowServices(false)
+      }
+    }
+
+    document.addEventListener("mousedown", closeServices)
+    return () => document.removeEventListener("mousedown", closeServices)
+  }, [])
+  useEffect(() => {
     if (selected) {
       setShowTable(true)
       setSelectedBranch(true)
@@ -116,7 +201,11 @@ const ProductAdd = ({
         hsn_id: selected.hsn_id || "",
         hsnName: selected.hsnName || ""
       })
-      const tablearray = item.selected.map((sel) => ({
+      const linkedBranches =
+        Array.isArray(item?.selected) && item.selected.length > 0
+          ? item.selected
+          : [selected]
+      const tablearray = linkedBranches.map((sel) => ({
         company_id: sel.company_id || "",
         companyName: sel.companyName || "",
         branch_id: sel.branch_id || "",
@@ -245,7 +334,8 @@ console.log(selected?.branch_id)
     }))
     setSelectedBranch(true)
     setShowTable(true)
-    setValue("branch", branchId) // Update the value in react-hook-form
+    setValue("branch", branchId)
+    setValue("branchName", branchId)
   }
 
   // const servicelist = [
@@ -258,35 +348,31 @@ console.log(selected?.branch_id)
   //     serviceName: "Tally Software Services - Auditor"
   //   }
   // ]
-  const handleTableData = (e) => {
-    e.preventDefault()
-    if (tableObject.product_id === "") {
-      toast.error("please select a product")
-      return
-    } else if (tableObject.company_id.trim() === "") {
+  const handleTableData = () => {
+    const branchToAdd = { ...tableObject }
+
+    if (!branchToAdd.company_id) {
       toast.error("please select a company")
       return
-    } else if (tableObject.branch_id.trim() === "") {
+    }
+    if (!branchToAdd.branch_id) {
       toast.error("please select a branch")
       return
-    } else if (tableObject.brand_id === "") {
-      tableObject.brand_id.trim()
-    } else if (tableObject.category_id === "") {
-      tableObject.category_id.trim()
-    } else if (tableObject.hsn_id === "") {
-      tableObject.hsn_id.trim()
     }
-    const isIncluded = tableData.some(
-      (item) => JSON.stringify(item) === JSON.stringify(tableObject)
-    )
-    if (isIncluded) {
-      toast.error("Compnay and brach already added")
-      return
-    }
-    setTableData((prev) => [
-      ...prev, // Spread the existing items in the state
-      tableObject // Add the new item to the array
-    ])
+
+    setTableData((currentBranches) => {
+      const alreadyAdded = currentBranches.some(
+        (branch) =>
+          String(branch.company_id) === String(branchToAdd.company_id) &&
+          String(branch.branch_id) === String(branchToAdd.branch_id)
+      )
+      if (alreadyAdded) {
+        toast.error("Company and branch already added")
+        return currentBranches
+      }
+
+      return [...currentBranches, branchToAdd]
+    })
   }
 
   const handleCompanyChange = (e) => {
@@ -302,6 +388,7 @@ console.log(selected?.branch_id)
     }))
 
     setSelectedCompany(companyId)
+    setValue("companyName", companyId)
 
     // setValue("companyName", selectedCompany.companyName) // Update the value in react-hook-form
   }
@@ -315,6 +402,7 @@ console.log(selected?.branch_id)
       brand_id: brandId,
       brandName: selectedBrand.brand
     }))
+    setValue("brandName", brandId)
 
     setTableData((prev) =>
       prev.map((item) => ({
@@ -345,7 +433,8 @@ console.log(selected?.branch_id)
       }))
     )
 
-    setValue("category", categoryId) // Update the value in react-hook-form
+    setValue("category", categoryId)
+    setValue("categoryName", categoryId)
   }
   const handleHsnChange = (e) => {
     const hsnId = e.target.value
@@ -363,7 +452,8 @@ console.log(selected?.branch_id)
       }))
     )
 
-    setValue("hsn", hsnId) // Update the value in react-hook-form
+    setValue("hsn", hsnId)
+    setValue("hsnName", hsnId)
   }
   const companyOptions = useMemo(
     () =>
@@ -425,6 +515,10 @@ console.log(selected?.branch_id)
     console.log(process)
     console.log(data)
     console.log(tableData)
+    if (tableData.length === 0) {
+      toast.error("Add at least one branch before saving the product")
+      return
+    }
     try {
       if (process === "Registration") {
         await handleProductData(data, tableData)
@@ -439,446 +533,84 @@ console.log(selected?.branch_id)
     }
   }
   console.log(errors)
+  const fieldClass =
+    "mt-0.5 h-7 w-full rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+  const labelClass = "block text-[10px] font-semibold text-slate-600"
+  const sectionHeading = (Icon, title, tone) => (
+    <div className={`flex items-center gap-2 rounded-t-lg px-2.5 py-1.5 ${tone}`}>
+      <span className="grid h-5 w-5 place-items-center rounded-md bg-white/90 shadow-sm">
+        <Icon size={13} />
+      </span>
+      <h3 className="text-xs font-bold text-slate-800">{title}</h3>
+    </div>
+  )
+
+  const handleReset = () => {
+    reset()
+    setTableData([])
+    setSelectedCompany(null)
+    setselectedCompanyBranch(null)
+    setSelectedBranch(false)
+    setShowServices(false)
+    setTableObject({
+      company_id: "",
+      companyName: "",
+      branch_id: "",
+      branchName: "",
+      brand_id: "",
+      brandName: "",
+      category_id: "",
+      categoryName: "",
+      hsn_id: "",
+      hsnName: ""
+    })
+  }
+
   return (
-    <div className="product-master-form">
-      <div className="mx-auto w-full rounded-xl border border-slate-100 bg-white p-3 shadow-sm sm:p-4">
-        {showHeading && <h2 className="mb-3 text-lg font-bold tracking-tight text-slate-900">Product Master</h2>}
-
-        <form onSubmit={handleSubmit(onSubmit)}>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-3">
-            <div className="product-section-heading sm:col-span-2 lg:col-span-3">
-              <p className="text-sm font-bold text-slate-800">Product details</p>
-              <p className="mt-0.5 text-xs text-slate-500">Set the name, shorthand, price, and product description.</p>
-            </div>
-            <div>
-              <label
-                htmlFor="productName"
-                className="block text-sm font-medium text-gray-700"
-              >
-                Product Name
-              </label>
-              <input
-                id="productName"
-                type="text"
-                {...register("productName", {
-                  required: "Product name is required"
-                })}
-                className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm outline-none focus:border-gray-500"
-                placeholder="Product Name"
-              />
-              {errors.productName && (
-                <span className="mt-2 text-sm text-red-600">
-                  {errors.productName.message}
-                </span>
-              )}
-            </div>
-            <div>
-              <label
-                htmlFor="shortName"
-                className="block text-sm font-medium text-gray-700"
-              >
-                Short Name
-              </label>
-              <input
-                id="shortName"
-                type="text"
-                {...register("shortName")}
-                className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm outline-none focus:border-gray-500"
-                placeholder="Short Name"
-              />
-            </div>
-
-            {/* Product Price */}
-            <div>
-              <label
-                htmlFor="productPrice"
-                className="block text-sm font-medium text-gray-700"
-              >
-                Product Price
-              </label>
-              <input
-                id="productPrice"
-                type="number"
-                {...register("productPrice")}
-                className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm outline-none focus:border-gray-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                placeholder="Product Price"
-              />
-            </div>
-            <div>
-              <label htmlFor="firstStage" className="block text-sm font-medium text-gray-700">
-                First Stage
-              </label>
-              <select
-                id="firstStage"
-                {...register("firstStage")}
-                className="mt-1 block w-full cursor-pointer border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm focus:border-gray-500 outline-none"
-              >
-                <option value="">Select first stage</option>
-                {(firstStageTasks || []).map((task) => (
-                  <option key={task._id} value={task._id}>
-                    {task.taskName}{task.code ? ` (${task.code})` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="product-section-heading sm:col-span-2 lg:col-span-3">
-              <p className="text-sm font-bold text-slate-800">Classification</p>
-              <p className="mt-0.5 text-xs text-slate-500">Organize the product using brand, category, and HSN details.</p>
-            </div>
-            <div>
-              <label
-                htmlFor="brandName"
-                className="block text-sm font-medium text-gray-700"
-              >
-                Select Brand
-              </label>
-              <select
-                id="brandName"
-                {...register("brandName")}
-                onChange={handleBrandChange}
-                className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm focus:border-gray-500 outline-none cursor-pointer"
-              >
-                <option value="">-- Select a Brand --</option>
-
-                {data.brands?.map((brand) => (
-                  <option key={brand._id} value={brand._id}>
-                    {brand.brand}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Category Select Dropdown */}
-            <div>
-              <label
-                htmlFor="categoryName"
-                className="block text-sm font-medium text-gray-700"
-              >
-                Select Category
-              </label>
-
-              <select
-                id="categoryName"
-                {...register("categoryName")}
-                onChange={handleCategoryChange}
-                className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm focus:border-gray-500 outline-none cursor-pointer"
-              >
-                <option value="">-- Select a category --</option>
-
-                {data.categories?.map((category) => (
-                  <option key={category._id} value={category._id}>
-                    {category.category}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* HSN Select Dropdown */}
-            <div>
-              <label
-                htmlFor="hsnName"
-                className="block text-sm font-medium text-gray-700"
-              >
-                Select HSN
-              </label>
-
-              <select
-                id="hsnName"
-                {...register("hsnName")}
-                onChange={handleHsnChange}
-                className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm focus:border-gray-500 outline-none cursor-pointer"
-              >
-                <option value="">-- Select Hsn--</option>
-
-                {hsnOptions?.map((hsn) => (
-                  <option key={hsn._id} value={hsn._id}>
-                    {hsn.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label
-                htmlFor="description"
-                className="block text-sm font-medium text-gray-700"
-              >
-                Description
-              </label>
-              <textarea
-                id="description"
-                {...register("description")}
-                className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm outline-none focus:border-gray-500"
-                placeholder="Product Description"
-              ></textarea>
-            </div>
-
-            <div className="product-section-heading sm:col-span-2 lg:col-span-3">
-              <p className="text-sm font-bold text-slate-800">Availability</p>
-              <p className="mt-0.5 text-xs text-slate-500">Choose where this product is available and how it should be offered.</p>
-            </div>
-            <div>
-              <label
-                htmlFor="companyName"
-                className="block text-sm font-medium text-gray-700"
-              >
-                Select Company
-              </label>
-
-              <select
-                id="companyName"
-                {...register("companyName")}
-                onChange={handleCompanyChange}
-                className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm focus:border-gray-500 outline-none cursor-pointer"
-              >
-                <option value="">-- Select a company --</option>
-
-                {data.companies?.map((company) => (
-                  <option key={company._id} value={company._id}>
-                    {company.companyName}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="">
-              <label
-                htmlFor="branchName"
-                className="block text-sm font-medium text-gray-700 "
-              >
-                Select Branches
-              </label>
-
-              <select
-                id="branchName"
-                {...register("branchName")}
-                onChange={handleBranchChange}
-                className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm focus:border-gray-500 outline-none cursor-pointer"
-              >
-                <option value="">-- Select a Branch--</option>
-
-                {filteredBranches?.map((branch) => (
-                  <option key={branch._id} value={branch._id}>
-                    {branch.branchName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="">
-              <label
-                htmlFor="productorservicetype"
-                className="block text-sm font-medium text-gray-700 "
-              >
-                Product Type
-              </label>
-
-              <select
-                id="productorservicetype"
-                {...register("productorservicetype", {
-                  required: "Product Type is required"
-                })}
-                className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm focus:border-gray-500 outline-none cursor-pointer"
-              >
-                <option value="">select product Type</option>
-                <option value="Primaryproduct"> Product</option>
-                <option value="Additionalservice">Additional Service</option>
-                <option value="Enhancedservice">Enhanced Service</option>
-              </select>
-              {errors.productorservicetype && (
-                <span className="mt-2 text-sm text-red-600">
-                  {errors.productorservicetype.message}
-                </span>
-              )}
-            </div>
-
-            {selectedProductType === "Primaryproduct" && (
-              <div className="relative">
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Default Services
-                </label>
-
-                <div
-                  onClick={() => setShowServices((prev) => !prev)}
-                  className="w-full border border-gray-300 rounded-md p-2 cursor-pointer bg-white"
-                >
-                  Select Services
-                </div>
-
-                {showServices && (
-                  <div className="absolute z-10 mt-1 w-full border border-gray-300 rounded-md bg-white shadow-md p-3 max-h-48 overflow-y-auto">
-                    {servicelist.map((service) => (
-                      <label
-                        key={service._id}
-                        className="flex items-center gap-2 py-1"
-                      >
-                        <input
-                          type="checkbox"
-                          value={service.id}
-                          {...register("defaultservices")}
-                        />
-                        {service.servicename}
-                      </label>
-                    ))}
-                  </div>
-                )}
+    <div className="product-master-form min-h-0 lg:h-[calc(100dvh-9rem)] lg:max-h-[calc(100dvh-9rem)]">
+      <form onSubmit={handleSubmit(onSubmit)} className="flex h-full min-h-0 flex-col overflow-visible rounded-xl border border-slate-200 bg-white shadow-sm">
+        {showHeading && <h2 className="border-b border-slate-100 px-3 py-2 text-sm font-bold text-slate-900">Product Master</h2>}
+        <div className="min-h-0 flex-1 overflow-visible p-1.5">
+          <div className="grid gap-2 xl:grid-cols-2">
+            <section className="overflow-visible rounded-lg border border-blue-100 bg-white">
+              {sectionHeading(Info, "Basic Information", "bg-blue-50 text-blue-600")}
+              <div className="grid grid-cols-1 gap-1.5 p-2 sm:grid-cols-2">
+                <div><label htmlFor="productName" className={labelClass}>Product Name <span className="text-red-500">*</span></label><input id="productName" type="text" {...register("productName", { required: "Product name is required" })} className={fieldClass} placeholder="Enter product name..." />{errors.productName && <p className="mt-1 text-[10px] text-red-600">{errors.productName.message}</p>}</div>
+                <div><label htmlFor="shortName" className={labelClass}>Short Name</label><input id="shortName" type="text" {...register("shortName")} className={fieldClass} placeholder="Enter short name..." /></div>
+                <div><label htmlFor="productPrice" className={labelClass}>Product Price</label><input id="productPrice" type="number" {...register("productPrice")} className={`${fieldClass} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`} placeholder="Enter price..." /></div>
+                <div><label htmlFor="firstStage" className={labelClass}>First Stage</label><CustomSelect id="firstStage" value={watch("firstStage")} placeholder="Select first stage" options={(firstStageTasks || []).map((task) => ({ value: task._id, label: `${task.taskName}${task.code ? ` (${task.code})` : ""}` }))} onChange={(value) => setValue("firstStage", value)} /></div>
               </div>
-            )}
+            </section>
 
+            <section className="rounded-lg border border-emerald-100 bg-white">
+              {sectionHeading(Tags, "Classification", "bg-emerald-50 text-emerald-600")}
+              <div className="grid grid-cols-1 gap-1.5 p-2 sm:grid-cols-2 lg:grid-cols-3">
+                <div><label htmlFor="brandName" className={labelClass}>Brand</label><CustomSelect id="brandName" value={watch("brandName")} placeholder="Select brand" options={data.brands.map((brand) => ({ value: brand._id, label: brand.brand }))} onChange={(value) => handleBrandChange({ target: { value } })} /></div>
+                <div><label htmlFor="categoryName" className={labelClass}>Category</label><CustomSelect id="categoryName" value={watch("categoryName")} placeholder="Select category" options={data.categories.map((category) => ({ value: category._id, label: category.category }))} onChange={(value) => handleCategoryChange({ target: { value } })} /></div>
+                <div><label htmlFor="hsnName" className={labelClass}>HSN / Tax</label><CustomSelect id="hsnName" value={watch("hsnName")} placeholder="Select HSN" options={hsnOptions.map((hsn) => ({ value: hsn._id, label: hsn.label }))} onChange={(value) => handleHsnChange({ target: { value } })} /></div>
+                <div className="sm:col-span-2 lg:col-span-3"><label htmlFor="description" className={labelClass}>Description</label><textarea id="description" {...register("description")} className={`${fieldClass} h-9 resize-none py-1.5`} placeholder="Enter product description..." /></div>
+              </div>
+            </section>
 
+            <section className="rounded-lg border border-amber-100 bg-white">
+              {sectionHeading(Settings2, "Availability & Settings", "bg-amber-50 text-amber-600")}
+              <div className="grid grid-cols-1 gap-1.5 p-2 sm:grid-cols-2">
+                <div><label htmlFor="companyName" className={labelClass}>Company</label><CustomSelect id="companyName" value={watch("companyName")} placeholder="Select company" options={data.companies.map((company) => ({ value: company._id, label: company.companyName }))} onChange={(value) => handleCompanyChange({ target: { value } })} /></div>
+                <div><label htmlFor="branchName" className={labelClass}>Branch</label><CustomSelect id="branchName" value={watch("branchName")} placeholder="Select branch" options={filteredBranches.map((branch) => ({ value: branch._id, label: branch.branchName }))} onChange={(value) => handleBranchChange({ target: { value } })} /></div>
+                <div><label htmlFor="productorservicetype" className={labelClass}>Product Type <span className="text-red-500">*</span></label><CustomSelect id="productorservicetype" value={selectedProductType} placeholder="Select product type" options={[{ value: "Primaryproduct", label: "Product" }, { value: "Additionalservice", label: "Additional Service" }, { value: "Enhancedservice", label: "Enhanced Service" }]} onChange={(value) => setValue("productorservicetype", value, { shouldValidate: true })} />{errors.productorservicetype && <p className="mt-1 text-[10px] text-red-600">{errors.productorservicetype.message}</p>}</div>
+                <div><label htmlFor="status" className={labelClass}>Status <span className="text-red-500">*</span></label><CustomSelect id="status" value={watch("status")} placeholder="Select status" options={[{ value: "Active", label: "Active" }, { value: "Inactive", label: "Inactive" }]} onChange={(value) => setValue("status", value, { shouldValidate: true })} />{errors.status && <p className="mt-1 text-[10px] text-red-600">{errors.status.message}</p>}</div>
+                {selectedProductType === "Primaryproduct" && <div ref={defaultServicesRef} className="relative"><label className={labelClass}>Default Services</label><button type="button" onClick={() => setShowServices((value) => !value)} className={`${fieldClass} flex items-center justify-between border-blue-100 bg-gradient-to-r from-blue-50 to-violet-50 text-left font-medium hover:border-blue-300`}>Choose default services <ChevronDown size={14} className={`text-blue-500 transition-transform ${showServices ? "rotate-180" : ""}`} /></button>{showServices && <div className="absolute bottom-full z-20 mb-1 max-h-32 w-full overflow-y-auto rounded-lg border border-blue-100 bg-white p-2 shadow-xl ring-4 ring-blue-50">{servicelist.length ? servicelist.map((service) => <label key={service.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-700 hover:bg-blue-50"><input type="checkbox" value={service.id} {...register("defaultservices")} className="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />{service.servicename}</label>) : <p className="px-2 py-1 text-xs text-slate-400">Select a company and branch to view services.</p>}</div>}</div>}
+              </div>
+            </section>
 
-<div className="product-section-heading sm:col-span-2 lg:col-span-3">
-  <p className="text-sm font-bold text-slate-800">Publishing</p>
-  <p className="mt-0.5 text-xs text-slate-500">Set whether this product can be used right away.</p>
-</div>
-<div>
-  
-<label
-  htmlFor="status"
-  className="mb-1 block text-sm font-medium text-gray-700"
->
-  Status <span className="text-red-500">*</span>
-</label>
-  <select
-    id="status"
-    aria-invalid={errors.status ? "true" : "false"}
-    aria-describedby={errors.status ? "status-error" : undefined}
-    {...register("status", {
-      required: "Status is required"
-    })}
-    className={`block w-full rounded-md border p-2 text-sm shadow-sm outline-none cursor-pointer ${
-      errors.status
-        ? "border-red-500 focus:border-red-500"
-        : "border-gray-300 focus:border-gray-500"
-    }`}
-  >
-    <option value="">Select Status</option>
-    <option value="Active">Active</option>
-    <option value="Inactive">Inactive</option>
-  </select>
-
-  {errors.status && (
-    <p id="status-error" className="mt-1 text-sm text-red-600">
-      {errors.status.message}
-    </p>
-  )}
-</div>
+            <section className="rounded-lg border border-violet-100 bg-white">
+              <div className="flex items-center justify-between rounded-t-lg bg-violet-50 px-2.5 py-1.5"><div className="flex items-center gap-2"><span className="grid h-5 w-5 place-items-center rounded-md bg-white/90 text-violet-600 shadow-sm"><Link2 size={13} /></span><h3 className="text-xs font-bold text-slate-800">Linked Branches</h3><span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[9px] font-semibold text-violet-700">{tableData.length} linked</span></div><button type="button" onClick={handleTableData} className="inline-flex items-center gap-1 rounded-md border border-violet-200 bg-white px-2 py-1 text-[10px] font-semibold text-violet-700 hover:bg-violet-100"><Plus size={12} />Add Branch</button></div>
+              <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-xs"><thead className="bg-slate-50 text-[9px] uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-1 font-semibold">Company Name</th><th className="px-3 py-1 font-semibold">Branch Name</th><th className="w-16 px-3 py-1 text-center font-semibold">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{tableData.length === 0 ? <tr><td colSpan="3" className="px-3 py-2 text-center text-[11px] text-slate-400">Select a company and branch, then choose Add Branch.</td></tr> : tableData.map((linkedBranch, rowIndex) => <tr key={`${linkedBranch.company_id}-${linkedBranch.branch_id}-${rowIndex}`}><td className="px-3 py-1 font-medium text-slate-700"><span className="mr-1.5 inline-grid h-4 w-4 place-items-center rounded bg-emerald-100 text-[9px] text-emerald-700">{linkedBranch.companyName?.charAt(0)}</span>{linkedBranch.companyName}</td><td className="px-3 py-1 text-slate-600">{linkedBranch.branchName}</td><td className="px-3 py-1 text-center"><button type="button" onClick={() => handleDelete(rowIndex)} className="rounded p-1 text-rose-500 hover:bg-rose-50" aria-label={`Remove ${linkedBranch.branchName}`}><Trash2 size={13} /></button></td></tr>)}</tbody></table></div>
+            </section>
           </div>
-          {selectedBranch && (
-            <div className="mt-4 border-t border-slate-100 pt-3">
-              <button
-                type="button"
-                // onClick={handleTableData}
-                onClick={(event) => handleTableData(event)}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-2"
-              >
-                Add To Table
-              </button>
-            </div>
-          )}
-
-          <div className="mt-5">
-            <div className="mb-3 flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold text-slate-800">Linked company & branches</h3><p className="mt-0.5 text-xs text-slate-500">Review the locations where this product is available.</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">{tableData.length} linked</span></div>
-          <div className="overflow-x-auto rounded-xl border border-slate-100">
-            <table className="min-w-full divide-y divide-slate-100">
-              <thead className="bg-slate-50">
-                <tr>
-                  <th className="px-6 py-4  text-xs font-semibold text-gray-700 uppercase tracking-wider text-nowrap">
-                    <div className="flex items-center gap-2">
-                      <Building2 className="w-4 h-4" />
-                      Company Name
-                    </div>
-                  </th>
-                  <th className="px-6 py-4 text-center items-center text-xs font-semibold text-gray-700 uppercase tracking-wider text-nowrap ">
-                    <div className="flex items-center gap-2">
-                      <MapPin className="w-4 h-4" />
-                      Branch Name
-                    </div>
-                  </th>
-
-                  <th className=" py-4 text-xs font-semibold text-gray-700 uppercase tracking-wider text-nowrap w-32 text-center">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-100">
-                {tableData.length === 0 ? (
-                  <tr>
-                    <td colSpan="3" className="px-6 py-5 text-center">
-                      <div className="flex flex-col items-center gap-2">
-                        <Building2 className="w-12 h-12 text-gray-300" />
-                        <p className="text-gray-500 font-medium">
-                          No data available
-                        </p>
-                        <p className="text-gray-400 text-sm">
-                          Add companies to get started
-                        </p>
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  tableData &&
-                  tableData.length > 0 &&
-                  tableData.map((product, index) => (
-                    <tr
-                      key={index}
-                      className="hover:bg-gray-50 transition-colors duration-150"
-                    >
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center">
-                          <div className="flex-shrink-0 h-10 w-10 bg-gradient-to-br from-emerald-400 to-teal-500 rounded-lg flex items-center justify-center">
-                            <span className="text-white font-semibold text-sm">
-                              {product?.companyName?.charAt(0)}
-                            </span>
-                          </div>
-                          <div className="ml-4">
-                            <div className="text-sm font-medium text-gray-900">
-                              {product?.companyName}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm text-gray-900">
-                          {product?.branchName}
-                        </div>
-                      </td>
-
-                      {/* <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-right"></td> */}
-                      <td className=" py-4 whitespace-nowrap text-sm font-medium text-center">
-                        {/* <button
-                          type="button"
-                          onClick={() => handleEdit(index)}
-                          className="px-3 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors duration-150 font-medium mr-2 cursor-pointer"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                          
-                        </button> */}
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(index)}
-                          className="px-3 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors duration-150 font-medium cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-          </div>
-
-          <div className="mt-4 flex justify-end border-t border-slate-100 pt-3">
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-2 sm:w-auto"
-            >
-              {process === "Registration" ? "SUBMIT" : "SUBMIT"}
-            </button>
-          </div>
-        </form>
-      </div>
+        </div>
+        <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2"><button type="button" onClick={handleReset} className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"><RotateCcw size={13} />Reset</button><button type="submit" className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"><Save size={13} />Save Product</button></div>
+      </form>
     </div>
   )
 }

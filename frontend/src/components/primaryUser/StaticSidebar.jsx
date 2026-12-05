@@ -4,6 +4,7 @@ import useMediaQuery from "@mui/material/useMediaQuery"
 import { BranchSelect } from "./BranchSelect"
 import {
   getLocalStorageItem,
+  removeLocalStorageItem,
   setLocalStorageItem
 } from "../../helper/localstorage"
 import { useLocation, useNavigate } from "react-router-dom"
@@ -262,13 +263,32 @@ export const StaticSidebar = ({
     const accessibleBranches = isLeadRelatedRoute
       ? user.leadAccessibleBranches || user.selected || []
       : user.selected || []
-    const uniqueBranches = accessibleBranches.map((branch) => ({
-      id: branch.branch_id,
-      label: branch.branchName
-    }))
+    const uniqueBranches = [
+      ...new Map(
+        accessibleBranches
+          .filter((branch) => branch?.branch_id)
+          .map((branch) => [
+            String(branch.branch_id),
+            { id: branch.branch_id, label: branch.branchName }
+          ])
+      ).values()
+    ]
     console.log(uniqueBranches)
     setbranchOptions(uniqueBranches)
-  }, [branchlist, location.pathname, user])
+
+    const isCurrentBranchAvailable = uniqueBranches.some(
+      (branch) => String(branch.id) === String(selectedBranch)
+    )
+    if (isCurrentBranchAvailable) return
+
+    const nextBranch = uniqueBranches[0]?.id ?? null
+    if (nextBranch) {
+      setLocalStorageItem("selectedBranch", nextBranch)
+    } else {
+      removeLocalStorageItem("selectedBranch")
+    }
+    dispatch(setsliceselectedBranch(nextBranch))
+  }, [branchlist, dispatch, location.pathname, selectedBranch, user])
   console.log(branchOptions)
   useEffect(() => {
     // A filter change briefly has no result; retain the previous sidebar
