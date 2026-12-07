@@ -15651,6 +15651,39 @@ export const GetlostLeads = async (req, res) => {
       }
     }
     const matchedlostLead = await LeadMaster.find(query)
+      .select({
+        leadId: 1,
+        leadDate: 1,
+        customerName: 1,
+        mobile: 1,
+        phone: 1,
+        email: 1,
+        netAmount: 1,
+        leadBy: 1,
+        leadByModel: 1,
+        "activityLog._id": 1,
+        "activityLog.submissionDate": 1,
+        "activityLog.submittedUser": 1,
+        "activityLog.submissiondoneByModel": 1,
+        "activityLog.followedId": 1,
+        "activityLog.taskBy": 1,
+        "activityLog.taskId": 1,
+        "activityLog.taskTo": 1,
+        "activityLog.taskallocatedTo": 1,
+        "activityLog.taskallocatedToModel": 1,
+        "activityLog.taskallocatedBy": 1,
+        "activityLog.taskallocatedByModel": 1,
+        "activityLog.allocationDate": 1,
+        "activityLog.allocationChanged": 1,
+        "activityLog.remarks": 1,
+        "activityLog.changeReason": 1,
+        "activityLog.nextFollowUpDate": 1,
+        "activityLog.folowerData._id": 1,
+        "activityLog.folowerData.followerDate": 1,
+        "activityLog.folowerData.followerDescription": 1,
+        "activityLog.folowerData.remarks": 1,
+        "activityLog.folowerData.nextFollowUpDate": 1
+      })
       .populate({ path: "customerName", select: "customerName" })
       .lean()
 
@@ -15671,10 +15704,17 @@ export const GetlostLeads = async (req, res) => {
     const userMaps = new Map(await Promise.all(Object.entries(userIdsByModel).map(async ([model, ids]) => [model, await batchFetchByModel(model, [...ids], "name")] )));
     const user = (model, id) => userMaps.get(model)?.get(String(id)) || null;
     const populatedlostLeads = matchedlostLead.map((lead) => {
+      const { leadByModel, ...leadPayload } = lead;
       let taskallocatedTo = null;
       let taskallocatedBy = null;
       const activityLog = (lead.activityLog || []).map((activity) => {
-        const populated = { ...activity };
+        const {
+          submissiondoneByModel,
+          taskallocatedToModel,
+          taskallocatedByModel,
+          ...activityPayload
+        } = activity;
+        const populated = { ...activityPayload };
         const submittedUser = user(activity.submissiondoneByModel, activity.submittedUser);
         const allocatedTo = user(activity.taskallocatedToModel, activity.taskallocatedTo);
         const allocatedBy = user(activity.taskallocatedByModel, activity.taskallocatedBy);
@@ -15684,7 +15724,7 @@ export const GetlostLeads = async (req, res) => {
         return populated;
       });
       const lastActivity = activityLog[activityLog.length - 1];
-      return { ...lead, leadBy: user(lead.leadByModel, lead.leadBy), activityLog, taskallocatedTo, taskallocatedBy, leadclosedBy: lastActivity?.submittedUser || null };
+      return { ...leadPayload, leadBy: user(lead.leadByModel, lead.leadBy), activityLog, taskallocatedTo, taskallocatedBy, leadclosedBy: lastActivity?.submittedUser || null };
     });
 
     if (populatedlostLeads.length > 0) {

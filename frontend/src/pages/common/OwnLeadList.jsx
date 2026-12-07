@@ -174,10 +174,11 @@ export default function OwnLeadList() {
   const ownedlead = ownedLeadResponse?.data || []
   const pagination = ownedLeadResponse?.pagination
   const reportSummary = ownedLeadResponse?.summary
-  const { data: branchProduct = [] } = UseFetch(
+  const { data: branchProduct = [], loading: branchProductLoading } = UseFetch(
     selecteduserBranch &&
       `/product/getallbranchProduct?branch=${selecteduserBranch}`
   )
+  const showTableSkeleton = loading || isFetching || branchProductLoading
   const productFilterOptions = useMemo(() => {
     const uniqueProducts = new Map()
 
@@ -1018,7 +1019,7 @@ console.log(item?.leadBy?._id)
                   </div>
                 )}
               </div>
-              {loading ? (
+              {showTableSkeleton ? (
                 <div className="p-4">
                   <SkeletonTable rows={5} columns={8} />
                 </div>
