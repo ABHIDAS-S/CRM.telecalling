@@ -4628,13 +4628,41 @@ export const GetCallRegister = async (req, res) => {
   }
 }
 export const GetAllExpiryRegister = async (req, res) => {
-  const { nextmonthReport, startDate, endDate, filterType = "all", productId } = req.query
-
-  console.log("filtertype", filterType)
-  console.log("startdate", startDate)
-  console.log("enddate", endDate)
-  console.log("productId", productId)
+  const {
+    nextmonthReport,
+    startDate,
+    endDate,
+    filterType = "all",
+    productId,
+    customerId,
+    search = "",
+    branchId,
+    page = 1,
+    limit = 25,
+    sortBy = "customerName",
+    sortOrder = "asc"
+  } = req.query
   try {
+    if (customerId) {
+      if (!mongoose.Types.ObjectId.isValid(customerId)) {
+        return res.status(400).json({ message: "Invalid customer id" })
+      }
+
+      const customer = await Customer.findById(customerId)
+        .select("customerName email mobile address1 address2 city state country pincode landline selected")
+        .populate({
+          path: "selected.product_id",
+          select: "shortName productName productorservicetype"
+        })
+        .lean()
+
+      if (!customer) {
+        return res.status(404).json({ message: "Customer not found" })
+      }
+
+      return res.status(200).json({ data: customer })
+    }
+
     let startOfNextMonth
     let endOfNextMonth
 
@@ -4664,6 +4692,11 @@ export const GetAllExpiryRegister = async (req, res) => {
     const selectedProductId =
       productId && mongoose.Types.ObjectId.isValid(productId)
         ? new mongoose.Types.ObjectId(productId)
+        : null
+
+    const selectedBranchId =
+      branchId && branchId !== "All" && mongoose.Types.ObjectId.isValid(branchId)
+        ? new mongoose.Types.ObjectId(branchId)
         : null
 
     let elemMatch = {}
@@ -4710,14 +4743,38 @@ export const GetAllExpiryRegister = async (req, res) => {
         }
     }
 
-    const customers = await Customer.find({
-      selected: {
-        $elemMatch: elemMatch
-      }
-    }).populate({
-      path: "selected.product_id",
-      select: "shortName productName productorservicetype"
-    })
+    if (selectedBranchId) elemMatch.branch_id = selectedBranchId
+
+    const customerMatch = {
+      selected: { $elemMatch: elemMatch },
+      ...(search.trim()
+        ? {
+            $or: [
+              { customerName: { $regex: search.trim(), $options: "i" } },
+              { mobile: { $regex: search.trim(), $options: "i" } }
+            ]
+          }
+        : {})
+    }
+    const safePage = Math.max(Number.parseInt(page, 10) || 1, 1)
+    const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 25, 1), 100)
+    const allowedSorts = new Set(["customerName", "mobile", "createdAt"])
+    const safeSort = allowedSorts.has(sortBy) ? sortBy : "customerName"
+    const direction = sortOrder === "desc" ? -1 : 1
+
+    const [total, customers] = await Promise.all([
+      Customer.countDocuments(customerMatch),
+      Customer.find(customerMatch)
+        .select("customerName mobile email address1 address2 city state country pincode landline selected")
+        .sort({ [safeSort]: direction, _id: 1 })
+        .skip((safePage - 1) * safeLimit)
+        .limit(safeLimit)
+        .populate({
+          path: "selected.product_id",
+          select: "shortName productName productorservicetype"
+        })
+        .lean()
+    ])
 
     const expiredCustomers = customers.map((customer) => {
       const selected = customer.selected
@@ -4819,21 +4876,22 @@ export const GetAllExpiryRegister = async (req, res) => {
         })
 
       return {
-        ...customer.toObject(),
+        _id: customer._id,
+        customerName: customer.customerName,
+        mobile: customer.mobile,
         selected
       }
     })
 
-    if (expiredCustomers.length > 0) {
-      return res.status(200).json({
-        message: "Customers found with expiry",
-        data: expiredCustomers
-      })
-    }
-
-    return res.status(404).json({
-      message: "No customers with expired Dates",
-      data: []
+    return res.status(200).json({
+      message: expiredCustomers.length ? "Customers found with expiry" : "No customers with expired dates",
+      data: expiredCustomers,
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.ceil(total / safeLimit)
+      }
     })
   } catch (error) {
     console.log("error:", error.message)
