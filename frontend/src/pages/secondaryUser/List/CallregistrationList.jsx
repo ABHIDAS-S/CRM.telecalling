@@ -44,6 +44,13 @@ import { all } from "axios"
 import { getCallDescription, isWebsiteComplaint } from "../../../utils/callDescription"
 import "../../../components/secondaryUser/WebsiteComplaintRow.css"
 
+const matchesBranch = (branchNames, branchName) => {
+  const normalizedBranch = String(branchName || "").trim().toLowerCase()
+  return Array.isArray(branchNames) && branchNames.some(
+    (branch) => String(branch || "").trim().toLowerCase() === normalizedBranch
+  )
+}
+
 const CallregistrationList = () => {
   const navigate = useNavigate()
 const userRole=useSelector((user)=>user.auth.user.role)
@@ -61,6 +68,7 @@ const [annoucementsubmitloader,setannouncementLoader]=useState(false)
   const [filteredCalls, setFilteredCalls] = useState([])
   console.log(filteredCalls?.length)
   const [loading, setLoading] = useState(false)
+  const [repairingBranches, setRepairingBranches] = useState(false)
   const [selectedCompanyBranch, setSelectedCompanyBranch] = useState(null)
   const [isBranchMenuOpen, setIsBranchMenuOpen] = useState(false)
   const branchMenuRef = useRef(null)
@@ -90,7 +98,7 @@ console.log(openannoucementpopup)
   const callListEndpoint = selectedCompanyBranch
     ? `/customer/getcallregistrationlist?branchName=${encodeURIComponent(selectedCompanyBranch)}`
     : null
-  const { data: callscount, loading: loadingcounts } = UseFetch(
+  const { data: callscount, loading: loadingcounts, refreshHook: refreshCalls } = UseFetch(
     callListEndpoint
   )
 console.log(users)
@@ -323,19 +331,12 @@ console.log("ddddddddddddddddddd",announcementlist)
       console.log(callscount)
       const a = callscount.filter((t) => t.customerName === "abhidas")
       console.log(a)
-      const brancharray = [selectedCompanyBranch]
       const filtered = callscount.filter(
         (call) =>
           Array.isArray(call?.callregistration) &&
-          call.callregistration.some((registration) => {
-            const hasMatchingBranch =
-              Array.isArray(registration?.branchName) &&
-              registration.branchName.some((branch) =>
-                brancharray.includes(branch)
-              )
-
-            return hasMatchingBranch
-          })
+          call.callregistration.some((registration) =>
+            matchesBranch(registration?.branchName, selectedCompanyBranch)
+          )
       )
       setCallList(filtered)
     }
@@ -546,7 +547,7 @@ console.log("ddddddddddddddddddd",announcementlist)
       )
       .filter((item) => {
         if (!branchArray.length) return true
-        return branchArray.some((branch) => item.branchName?.includes(branch))
+        return branchArray.some((branch) => matchesBranch(item.branchName, branch))
       })
       .filter((item) => {
         if (!searchTerm || !searchTerm.trim()) return true
@@ -590,7 +591,7 @@ console.log("ddddddddddddddddddd",announcementlist)
       .flatMap((call) => call.callregistration || [])
       .filter((call) =>
         !branchArray.length ||
-        branchArray.some((branch) => call.branchName?.includes(branch))
+        branchArray.some((branch) => matchesBranch(call.branchName, branch))
       )
       .filter(
         (call) => call?.formdata?.status?.toLowerCase() === "online"
@@ -612,6 +613,33 @@ console.log("ddddddddddddddddddd",announcementlist)
 
   const applyFilter = (filterName) => {
     setActiveFilter(filterName)
+  }
+  const repairMissingBranches = async () => {
+    if (!window.confirm(
+      "Repair missing call branches across the CallRegistration collection? Only unambiguous customer, license, and product matches will be updated."
+    )) {
+      return
+    }
+
+    setRepairingBranches(true)
+    try {
+      const response = await api.post("/customer/repair-callregistration-branches")
+      const {
+        repairedCalls,
+        skippedNoMatch,
+        skippedAmbiguous
+      } = response.data
+      toast.success(
+        `Repaired ${repairedCalls}. Skipped ${skippedNoMatch} without a match and ${skippedAmbiguous} ambiguous.`
+      )
+      refreshCalls()
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message || "Unable to repair call branches"
+      )
+    } finally {
+      setRepairingBranches(false)
+    }
   }
 const handleAnnouncementSubmit = async (annoucementtext) => {
 console.log(annoucementtext)
@@ -769,6 +797,17 @@ show={true}
                     >
                       Call
                     </button>
+
+                    {users?.role === "Admin" && (
+                      <button
+                        type="button"
+                        onClick={repairMissingBranches}
+                        disabled={repairingBranches}
+                        className="h-8 rounded-md bg-amber-600 px-3 text-xs font-semibold text-white shadow-md transition-all hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {repairingBranches ? "Repairing..." : "Repair branches"}
+                      </button>
+                    )}
 
                     <div ref={branchMenuRef} className="relative min-w-[170px]">
                       <button

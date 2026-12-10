@@ -59,6 +59,18 @@ import { getLocalStorageItem } from "../../../helper/localstorage"
 // const socket = io("https://crm.camet.in")
 const socket = io("http://localhost:9000")
 
+const getProductKey = (product) =>
+  String(product?._id || product || "")
+
+const getValidBranchNames = (...sources) =>
+  [...new Set(
+    sources
+      .flatMap((source) => Array.isArray(source) ? source : [source])
+      .filter((branchName) => typeof branchName === "string")
+      .map((branchName) => branchName.trim())
+      .filter(Boolean)
+  )]
+
 export default function CallRegistration() {
   // const {
   //   register,
@@ -437,7 +449,7 @@ console.log(search)
 
           console.log("hhh")
           // /// If a matching registration is found, extract the product details
-          const productId = matchingRegistration?.product?._id
+          const productId = getProductKey(matchingRegistration?.product)
           const license = matchingRegistration?.license
           setselectedlicense(license)
           console.log(matchingRegistration)
@@ -446,7 +458,7 @@ console.log(search)
           const matchingProducts =
             callData.callDetails?.customerid?.selected.filter(
               (product) =>
-                product?.product_id === productId &&
+                getProductKey(product?.product_id) === productId &&
                 product?.licensenumber === license
             )
           console.log(matchingProducts)
@@ -462,7 +474,10 @@ console.log(matchingRegistration)
                 product_id: matchingRegistration.product._id,
                 licensenumber: matchingRegistration.license,
                 productName: matchingRegistration.product.productName,
-                branchName: matchingRegistration.product.selected[0].branchName,
+                branchName: getValidBranchNames(
+                  matchingRegistration?.branchName,
+                  matchingRegistration?.product?.selected?.[0]?.branchName
+                ),
                 note: "The product has been upgraded or changed after your previous call and no longer exists for this customer."
               }
             ])
@@ -749,6 +764,20 @@ console.log(productDetails)
     }
     console.log(product)
 
+    const branchNames = getValidBranchNames(
+      product?.branch_id?.branchName,
+      product?.branchName,
+      selectedProducts[0]?.branch_id?.branchName,
+      selectedProducts[0]?.branchName
+    )
+
+    if (!branchNames.length) {
+      toast.error("A valid branch is required before saving this call.")
+      return
+    }
+
+    const branchName = branchNames.join(", ")
+
     setSubmitLoading(true)
 
     const userData = localStorage.getItem("user")
@@ -758,8 +787,6 @@ console.log(productDetails)
     const durationInSeconds = timeStringToSeconds(time)
     // Save timer value in local storage
     if (!token) {
-      const branchName = product?.branch_id?.branchName
-
       const uniqueToken = generateUniqueNumericToken()
 
       const timeData = {
@@ -801,9 +828,7 @@ console.log(productDetails)
       const calldata = {
         product: selectedProducts[0]?.product_id,
         license: selectedProducts[0]?.licensenumber,
-        branchName: Array.isArray(selectedProducts[0]?.branch_id?.branchName)
-          ? selectedProducts[0]?.branch_id?.branchName
-          : [selectedProducts[0]?.branch_id?.branchName],
+        branchName: branchNames,
 
         timedata: timeData,
         formdata: updatedformData,
@@ -814,12 +839,6 @@ console.log(productDetails)
 
       setcallReport(calldata)
 
-      if (!calldata.branchName) {
-        console.log(calldata.branchName)
-        alert("Unable to load branch details. Please refresh and try again.")
-
-        return
-      }
       console.log(calldata)
 
       const response = await api.post(
@@ -861,7 +880,6 @@ console.log(productDetails)
 console.log(product)
 console.log(selectedProducts)
 
-      const branchName = product?.branchName
       console.log(branchName)
       const timeData = {
         startTime: startTime.toISOString(),
@@ -904,9 +922,7 @@ console.log(selectedProducts)
         product: selectedProducts[0]?.product_id,
         license: selectedProducts[0]?.licensenumber,
 
-        branchName: Array.isArray(selectedProducts[0]?.branchName)
-          ? selectedProducts[0]?.branchName
-          : [selectedProducts[0]?.branchName],
+        branchName: branchNames,
         timedata: timeData,
         formdata: updatedformData,
         customeremail: selectedCustomer.email,
@@ -915,12 +931,6 @@ console.log(selectedProducts)
       }
 
       setcallReport(calldata)
-      if (!calldata.branchName) {
-        console.log("if branchname is null", calldata.branchName)
-        alert("Unable to load branch details. Please refresh and try again.")
-
-        return
-      }
       console.log(calldata)
 
       const response = await api.post(

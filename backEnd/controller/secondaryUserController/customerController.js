@@ -41,6 +41,109 @@ export const duplicate = async (req, res) => {
   return res.status(200).json({ message: "found duplicate", data: duplicateCustomers })
 }
 
+export const RepairCallRegistrationBranches = async (req, res) => {
+  try {
+    const admin = await Admin.findById(req.owner?.userId)
+      .select("role")
+      .lean()
+
+    if (admin?.role !== "Admin") {
+      return res.status(403).json({
+        success: false,
+        message: "Only an Admin can repair call branches"
+      })
+    }
+
+    const getValidBranchNames = (branchName) => [
+      ...new Set(
+        (Array.isArray(branchName) ? branchName : [branchName])
+          .filter((value) => typeof value === "string")
+          .map((value) => value.trim())
+          .filter(Boolean)
+      )
+    ]
+    const getKey = (value) => String(value?._id || value || "")
+    const calls = await CallRegistration.find({
+      "callregistration.branchName": null
+    })
+      .select("callregistration")
+      .lean()
+
+    const updates = []
+    let skippedNoMatch = 0
+    let skippedAmbiguous = 0
+
+    calls.forEach((callDocument) => {
+      const registrations = callDocument.callregistration || []
+
+      registrations.forEach((registration, index) => {
+        if (getValidBranchNames(registration?.branchName).length) return
+
+        const licenseKey = getKey(registration?.license)
+        const productKey = getKey(registration?.product)
+        if (!licenseKey || !productKey) {
+          skippedNoMatch += 1
+          return
+        }
+
+        const branchOptions = new Map()
+        registrations.forEach((candidate, candidateIndex) => {
+          if (candidateIndex === index) return
+          if (
+            getKey(candidate?.license) !== licenseKey ||
+            getKey(candidate?.product) !== productKey
+          ) {
+            return
+          }
+
+          const branches = getValidBranchNames(candidate?.branchName)
+          if (branches.length) {
+            branchOptions.set(JSON.stringify(branches), branches)
+          }
+        })
+
+        if (branchOptions.size === 1) {
+          updates.push({
+            updateOne: {
+              filter: { _id: callDocument._id },
+              update: {
+                $set: {
+                  [`callregistration.${index}.branchName`]: [
+                    ...branchOptions.values()
+                  ][0]
+                }
+              }
+            }
+          })
+        } else if (branchOptions.size === 0) {
+          skippedNoMatch += 1
+        } else {
+          skippedAmbiguous += 1
+        }
+      })
+    })
+
+    if (updates.length) {
+      await CallRegistration.collection.bulkWrite(updates, { ordered: false })
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Repaired ${updates.length} call branch${updates.length === 1 ? "" : "es"}`,
+      scannedDocuments: calls.length,
+      repairedCalls: updates.length,
+      skippedNoMatch,
+      skippedAmbiguous
+    })
+  } catch (error) {
+    console.error("RepairCallRegistrationBranches error:", error)
+    return res.status(500).json({
+      success: false,
+      message: "Unable to repair call branches"
+    })
+  }
+}
+
 export const GetscrollCustomer = async (req, res) => {
   try {
     const {
@@ -3326,8 +3429,27 @@ export const customerCallRegistration = async (req, res) => {
   try {
     const { customerid, customer, branchName = {}, username } = req.query // Get customerid from query
 
-    const calldata = req.body // Assuming calldata is sent in the body
-    const emailsend = calldata.formdata.emailSend
+    const calldata = req.body || {} // Assuming calldata is sent in the body
+    const validBranchNames = [
+      ...new Set(
+        (Array.isArray(calldata.branchName)
+          ? calldata.branchName
+          : [calldata.branchName])
+          .filter((value) => typeof value === "string")
+          .map((value) => value.trim())
+          .filter(Boolean)
+      )
+    ]
+
+    if (!validBranchNames.length) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid branch is required to save a call"
+      })
+    }
+
+    calldata.branchName = validBranchNames
+    const emailsend = calldata.formdata?.emailSend
 
 
     // Convert attendedBy.callerId to ObjectId
@@ -5349,6 +5471,7 @@ export const existsameCallnote = async (req, res) => {
 export const Getallcallregistrationlist = async (req, res) => {
   try {
     const branchName = String(req.query.branchName || "").trim();
+    const normalizedBranchName = branchName.toLowerCase();
     // Build the current calendar day in IST.  A call at 04:00 IST is still
     // on the previous UTC date, so using a UTC midnight boundary hides it.
     const istOffsetMs = 5.5 * 60 * 60 * 1000;
@@ -5361,7 +5484,10 @@ export const Getallcallregistrationlist = async (req, res) => {
     // and online calls.  Older solved calls must not be loaded into the UI.
     const match = { "callregistration.0": { $exists: true } };
     if (branchName) {
-      match["callregistration.branchName"] = branchName;
+      match["callregistration.branchName"] = {
+        $regex: `^${branchName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`,
+        $options: "i"
+      };
     }
 
     let aggregated = await CallRegistration.aggregate([
@@ -5377,7 +5503,34 @@ export const Getallcallregistrationlist = async (req, res) => {
               cond: {
                 $and: [
                   ...(branchName
-                    ? [{ $in: [branchName, { $ifNull: ["$$cr.branchName", []] }] }]
+                    ? [{
+                        $in: [
+                          normalizedBranchName,
+                          {
+                            $map: {
+                              input: {
+                                $cond: {
+                                  if: { $isArray: "$$cr.branchName" },
+                                  then: "$$cr.branchName",
+                                  else: {
+                                    $cond: {
+                                      if: { $eq: ["$$cr.branchName", null] },
+                                      then: [],
+                                      else: ["$$cr.branchName"]
+                                    }
+                                  }
+                                }
+                              },
+                              as: "branch",
+                              in: {
+                                $toLower: {
+                                  $trim: { input: "$$branch" }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }]
                     : []),
                   {
                     $or: [

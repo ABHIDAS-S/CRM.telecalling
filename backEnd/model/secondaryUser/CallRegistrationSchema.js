@@ -18,7 +18,20 @@ const CallRegistrationSchema = new mongoose.Schema(
           set: v => (v === "" ? null : v)
         },
         license: Number,
-        branchName: [],
+        branchName: {
+          type: [{ type: String, trim: true }],
+          required: [true, "Branch is required"],
+          validate: {
+            validator: (branches) =>
+              Array.isArray(branches) &&
+              branches.length > 0 &&
+              branches.every(
+                (branch) =>
+                  typeof branch === "string" && branch.trim().length > 0
+              ),
+            message: "At least one valid branch name is required"
+          }
+        },
         timedata: {
           startTime: Date,
           endTime: Date,
