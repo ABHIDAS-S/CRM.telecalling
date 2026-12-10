@@ -41,8 +41,7 @@ import {
 CustomereditonLead,
 getunwnanted,
 duplicate,
-ChecklicenseForlead,
-RepairCallRegistrationBranches
+ChecklicenseForlead
 } from "../../controller/secondaryUserController/customerController.js"
 
 const router = express.Router()
@@ -65,7 +64,6 @@ router.get("/duplicate",authMiddleware,duplicate)
 router.get("/getselectedcustomerforCall/:id", authMiddleware, GetselectedCustomerForCall)
 router.get("/getallCustomer", authMiddleware, GetAllCustomer)
 router.post("/callRegistration", authMiddleware, customerCallRegistration)
-router.post("/repair-callregistration-branches", authMiddleware, RepairCallRegistrationBranches)
 router.get("/getcallregister/:callId", authMiddleware, GetCallRegister)
 router.get("/getcallregister/", authMiddleware, GetCallRegister)
 router.get(

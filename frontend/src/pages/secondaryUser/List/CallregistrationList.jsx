@@ -68,7 +68,6 @@ const [annoucementsubmitloader,setannouncementLoader]=useState(false)
   const [filteredCalls, setFilteredCalls] = useState([])
   console.log(filteredCalls?.length)
   const [loading, setLoading] = useState(false)
-  const [repairingBranches, setRepairingBranches] = useState(false)
   const [selectedCompanyBranch, setSelectedCompanyBranch] = useState(null)
   const [isBranchMenuOpen, setIsBranchMenuOpen] = useState(false)
   const branchMenuRef = useRef(null)
@@ -98,7 +97,7 @@ console.log(openannoucementpopup)
   const callListEndpoint = selectedCompanyBranch
     ? `/customer/getcallregistrationlist?branchName=${encodeURIComponent(selectedCompanyBranch)}`
     : null
-  const { data: callscount, loading: loadingcounts, refreshHook: refreshCalls } = UseFetch(
+  const { data: callscount, loading: loadingcounts } = UseFetch(
     callListEndpoint
   )
 console.log(users)
@@ -614,33 +613,6 @@ console.log("ddddddddddddddddddd",announcementlist)
   const applyFilter = (filterName) => {
     setActiveFilter(filterName)
   }
-  const repairMissingBranches = async () => {
-    if (!window.confirm(
-      "Repair missing call branches across the CallRegistration collection? Only unambiguous customer, license, and product matches will be updated."
-    )) {
-      return
-    }
-
-    setRepairingBranches(true)
-    try {
-      const response = await api.post("/customer/repair-callregistration-branches")
-      const {
-        repairedCalls,
-        skippedNoMatch,
-        skippedAmbiguous
-      } = response.data
-      toast.success(
-        `Repaired ${repairedCalls}. Skipped ${skippedNoMatch} without a match and ${skippedAmbiguous} ambiguous.`
-      )
-      refreshCalls()
-    } catch (error) {
-      toast.error(
-        error.response?.data?.message || "Unable to repair call branches"
-      )
-    } finally {
-      setRepairingBranches(false)
-    }
-  }
 const handleAnnouncementSubmit = async (annoucementtext) => {
 console.log(annoucementtext)
 console.log(announcement)
@@ -797,17 +769,6 @@ show={true}
                     >
                       Call
                     </button>
-
-                    {users?.role === "Admin" && (
-                      <button
-                        type="button"
-                        onClick={repairMissingBranches}
-                        disabled={repairingBranches}
-                        className="h-8 rounded-md bg-amber-600 px-3 text-xs font-semibold text-white shadow-md transition-all hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {repairingBranches ? "Repairing..." : "Repair branches"}
-                      </button>
-                    )}
 
                     <div ref={branchMenuRef} className="relative min-w-[170px]">
                       <button
