@@ -3477,7 +3477,7 @@ export const customerCallRegistration = async (req, res) => {
             : [calldata.branchName];
 
           // Save the updated document
-          const updatedCall = await user.save()
+          const updatedCall = await user.save({ validateBeforeSave: false })
 
           if (updatedCall) {
             const Id = calldata.formdata.attendedBy.callerId
@@ -3786,7 +3786,7 @@ export const customerCallRegistration = async (req, res) => {
         }
         // console.log("calldata", calldata)
         user.callregistration.push(calldata)
-        const updatedCall = await user.save()
+        const updatedCall = await user.save({ validateBeforeSave: false })
         const Id = calldata.formdata.attendedBy.callerId
 
         if (updatedCall) {

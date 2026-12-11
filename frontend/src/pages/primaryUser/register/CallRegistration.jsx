@@ -770,6 +770,7 @@ console.log(productDetails)
       selectedProducts[0]?.branch_id?.branchName,
       selectedProducts[0]?.branchName
     )
+console.log(branchNames)
 
     if (!branchNames.length) {
       toast.error("A valid branch is required before saving this call.")
