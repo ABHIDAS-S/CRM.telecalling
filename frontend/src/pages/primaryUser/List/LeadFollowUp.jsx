@@ -168,6 +168,20 @@ const LeadFollowUp = () => {
   const [errors, setErrors] = useState({})
   const [demosubmitError, setDemofollowersubmitError] = useState({})
   const [showModal, setShowModal] = useState(false)
+  const [taggedLicenseNumber, setTaggedLicenseNumber] = useState("")
+  const [showAddPrimaryProduct, setShowAddPrimaryProduct] = useState(false)
+  const [addingPrimaryProduct, setAddingPrimaryProduct] = useState(false)
+  const [primaryProductForm, setPrimaryProductForm] = useState({
+    productId: "",
+    licenseNumber: "",
+    applicationDate: new Date().toISOString().split("T")[0]
+  })
+  const [rndAllocation, setRndAllocation] = useState({
+    projectManager: "",
+    subject: "",
+    completionDate: "",
+    completionTime: ""
+  })
 
   const [debouncedValue, setDebouncedValue] = useState("")
   const [followupDateModal, setfollowupDateModal] = useState(false)
@@ -189,9 +203,31 @@ const LeadFollowUp = () => {
     followupType: "infollowup",
     Remarks: ""
   })
-  console.log(ownFollowUp)
-  console.log(pending)
-  console.log(checkedownfollowup)
+  const selectedLeadProduct = selectedData?.leadFor?.[0] || {}
+  const selectedProductType = String(
+    selectedLeadProduct?.productorservicetype || ""
+  ).toLowerCase()
+  const requiresTaggedLicense = ["additionalservice", "enhancedproduct"].includes(
+    selectedProductType
+  )
+  const isPartnerCustomer = Boolean(
+    selectedData?.customerName?.isPartner ||
+      selectedData?.customerName?.partner ||
+      selectedData?.partnerSelection
+  )
+console.log(selectedData)
+  const eligibleLicenses = Array.from(
+    new Set(
+      (selectedData?.customerName?.selected || [])
+        .filter((item) =>
+          String(item?.productorservicetype || "").toLowerCase() ===
+          "primaryproduct"
+        )
+        .map((item) => String(item?.licensenumber || "").trim())
+        .filter(Boolean)
+    )
+  )
+ 
 
   const [demoData, setDemodata] = useState({
     demoallocatedTo: "",
@@ -211,6 +247,36 @@ const LeadFollowUp = () => {
     selectedCompanyBranch &&
       `/product/getallbranchProduct?branch=${selectedCompanyBranch}`
   )
+  const branchProducts = Array.isArray(branchProduct?.data)
+    ? branchProduct.data
+    : Array.isArray(branchProduct)
+      ? branchProduct
+      : []
+  const primaryProductOptions = branchProducts.filter(
+    (product) =>
+      String(product?.productorservicetype || "").toLowerCase() ===
+      "primaryproduct" && product?.status !== "Inactive"
+  )
+  const selectedProductId =
+    selectedLeadProduct?.productorServiceId?._id ||
+    selectedLeadProduct?.productorServiceId ||
+    ""
+  const selectedProductDetails =
+    (selectedLeadProduct?.productorServiceId &&
+    typeof selectedLeadProduct.productorServiceId === "object"
+      ? selectedLeadProduct.productorServiceId
+      : branchProducts.find(
+          (product) => String(product?._id) === String(selectedProductId)
+        )) || {}
+  const firstStage = selectedProductDetails?.firstStage
+  const hasFirstStage = Boolean(firstStage)
+  const isCodingAndQcFirstStage =
+    String(firstStage?._id || firstStage || "") ===
+      "689c23493e94902039b97743" ||
+    /coding\s*(?:&|and)\s*qc/i.test(firstStage?.taskName || "")
+  const projectManagerOptions = (data?.allusers || [])
+    .filter((staff) => staff?.isVerified === true)
+    .map((staff) => ({ value: staff._id, label: staff.name }))
   const { data: productwiseResponse, isLoading: productloader } = useQuery({
     queryKey: [
       "productwise-followups",
@@ -2538,6 +2604,28 @@ const LeadFollowUp = () => {
         }
       }
       if (!formData.Remarks) newErrors.Remarks = "Remarks is Required"
+      if (
+        formData.followupType === "closed" &&
+        requiresTaggedLicense &&
+        !isPartnerCustomer &&
+        !taggedLicenseNumber
+      ) {
+        newErrors.taggedLicenseNumber = "Tagged license number is required"
+      }
+      if (formData.followupType === "closed" && isCodingAndQcFirstStage) {
+        if (!rndAllocation.projectManager) {
+          newErrors.projectManager = "Project manager is required"
+        }
+        if (!rndAllocation.subject.trim()) {
+          newErrors.subject = "Subject is required"
+        }
+        if (!rndAllocation.completionDate) {
+          newErrors.completionDate = "Completion date is required"
+        }
+        if (!rndAllocation.completionTime) {
+          newErrors.completionTime = "Completion time is required"
+        }
+      }
       console.log(newErrors)
       if (Object.keys(newErrors).length > 0) {
         setErrors(newErrors)
@@ -2551,7 +2639,14 @@ const LeadFollowUp = () => {
 
       const response = await api.put(
         `/lead/followupDateUpdate?selectedleaddocId=${selectedDocId}&loggeduserid=${loggedUser._id}`,
-        { formData, collectionupdatedata }
+        {
+          formData: {
+            ...formData,
+            taggedLicenseNumber,
+            rndAllocation: isCodingAndQcFirstStage ? rndAllocation : null
+          },
+          collectionupdatedata
+        }
       )
 
       if (response.status === 200) {
@@ -2570,6 +2665,13 @@ const LeadFollowUp = () => {
           balanceAmount: "",
           followupType: "infollowup",
           Remarks: ""
+        })
+        setTaggedLicenseNumber("")
+        setRndAllocation({
+          projectManager: "",
+          subject: "",
+          completionDate: "",
+          completionTime: ""
         })
 
         // Reset payment session flag
@@ -2611,6 +2713,19 @@ const LeadFollowUp = () => {
     console.log(Item)
 
     setshowFollowupModal(true)
+    setTaggedLicenseNumber("")
+    setShowAddPrimaryProduct(false)
+    setPrimaryProductForm({
+      productId: "",
+      licenseNumber: "",
+      applicationDate: new Date().toISOString().split("T")[0]
+    })
+    setRndAllocation({
+      projectManager: "",
+      subject: "",
+      completionDate: "",
+      completionTime: ""
+    })
     setFormData((prev) => ({
       ...prev,
       netAmount: Item.netAmount,
@@ -2687,6 +2802,99 @@ console.log("hhh")
     setcollectionUpdateModal(false)
     setisdemofollowedNotClosed(false)
     setcollectionupdateData({})
+    setTaggedLicenseNumber("")
+    setShowAddPrimaryProduct(false)
+    setRndAllocation({
+      projectManager: "",
+      subject: "",
+      completionDate: "",
+      completionTime: ""
+    })
+  }
+
+  const handleAddPrimaryProduct = async () => {
+    const customer = selectedData?.customerName
+    const selectedProduct = primaryProductOptions.find(
+      (product) => String(product?._id) === String(primaryProductForm.productId)
+    )
+    const licenseNumber = String(primaryProductForm.licenseNumber || "").trim()
+
+    if (!customer?._id || !selectedProduct || !licenseNumber) {
+      toast.error("Product and license number are required")
+      return
+    }
+
+    const branchDetails = (selectedProduct?.selected || []).find(
+      (item) =>
+        String(item?.branch_id) === String(selectedCompanyBranch) ||
+        String(item?.branch_id) === String(selectedLeadProduct?.branch_id)
+    )
+
+    if (!branchDetails?.branch_id || !branchDetails?.company_id) {
+      toast.error("Selected product is not configured for this branch")
+      return
+    }
+
+    const currentRows = Array.isArray(customer.selected) ? customer.selected : []
+    if (
+      currentRows.some(
+        (item) => String(item?.licensenumber || "") === licenseNumber
+      )
+    ) {
+      toast.error("This license number already exists for the customer")
+      return
+    }
+
+    const newPrimaryProduct = {
+      company_id: branchDetails.company_id,
+      companyName: branchDetails.companyName || "",
+      branch_id: branchDetails.branch_id,
+      branchName: branchDetails.branchName || "",
+      product_id: selectedProduct._id,
+      productName: selectedProduct.productName || selectedProduct.shortName || "",
+      shortName: selectedProduct.shortName || "",
+      licensenumber: Number(licenseNumber),
+      applicationDate: primaryProductForm.applicationDate,
+      customerAddDate: new Date(),
+      productAmount: Number(selectedProduct.productPrice || 0),
+      productorservicetype: "Primaryproduct",
+      isActive: "Running",
+      taggeddata: [],
+      taggedLicenses: []
+    }
+
+    try {
+      setAddingPrimaryProduct(true)
+      const licenseCheck = await api.get(
+        `/customer/checkLicense?licenseNumber=${encodeURIComponent(licenseNumber)}`
+      )
+      if (licenseCheck.data?.exists) {
+        toast.error("License number already exists")
+        return
+      }
+      const customerData = Object.fromEntries(
+        Object.entries(customer).filter(
+          ([key]) => !["selected", "_id", "__v"].includes(key)
+        )
+      )
+      await api.post(`/customer/customerEdit?customerid=${customer._id}`, {
+        customerData,
+        tableData: [...currentRows, newPrimaryProduct]
+      })
+
+      setselectedData((previous) => ({
+        ...previous,
+        customerName: { ...customer, selected: [...currentRows, newPrimaryProduct] }
+      }))
+      setTaggedLicenseNumber(licenseNumber)
+      setShowAddPrimaryProduct(false)
+      toast.success("Primary product added successfully")
+      await fetchUpdatedLeadData(selectedDocId)
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Unable to add primary product")
+    } finally {
+      setAddingPrimaryProduct(false)
+    }
   }
 
   // [Keep all your existing component code - LeadRow, renderTable, etc.]
@@ -3593,6 +3801,137 @@ console.log("hhh")
                     </div>
                   )}
 
+                  {formData.followupType === "closed" &&
+                    requiresTaggedLicense &&
+                    !isPartnerCustomer && (
+                      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+                        <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-amber-800">
+                          Tag License Number
+                        </label>
+                        {eligibleLicenses.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            <select
+                              value={taggedLicenseNumber}
+                              onChange={(event) => {
+                                setTaggedLicenseNumber(event.target.value)
+                                setErrors((previous) => ({
+                                  ...previous,
+                                  taggedLicenseNumber: ""
+                                }))
+                              }}
+                              className="min-w-0 flex-1 rounded-xl border border-amber-200 bg-white px-4 py-2.5 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                            >
+                              <option value="">Select license number</option>
+                              {eligibleLicenses.map((license) => (
+                                <option key={license} value={license}>
+                                  {license}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => setShowAddPrimaryProduct(true)}
+                              className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                            >
+                              + Add Primary Product
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-amber-300 bg-white/70 p-3">
+                            <p className="text-sm text-amber-800">
+                              No eligible license found for this customer.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setShowAddPrimaryProduct(true)}
+                              className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+                            >
+                              + Add Primary Product
+                            </button>
+                          </div>
+                        )}
+                        {errors.taggedLicenseNumber && (
+                          <p className="mt-1.5 text-xs font-medium text-red-600">
+                            {errors.taggedLicenseNumber}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                  {formData.followupType === "closed" &&
+                    hasFirstStage &&
+                    isCodingAndQcFirstStage && (
+                      <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-4">
+                        <div className="mb-4">
+                          <h3 className="text-sm font-bold text-blue-950">
+                            Allocate Coding &amp; QC Work
+                          </h3>
+                          <p className="mt-0.5 text-xs text-blue-700">
+                            This creates the first-stage R&amp;D task when the follow-up is submitted.
+                          </p>
+                        </div>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1.5 block text-xs font-semibold text-gray-700">Project Manager</label>
+                            <select
+                              value={rndAllocation.projectManager}
+                              onChange={(event) => {
+                                setRndAllocation((previous) => ({ ...previous, projectManager: event.target.value }))
+                                setErrors((previous) => ({ ...previous, projectManager: "" }))
+                              }}
+                              className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm text-gray-700"
+                            >
+                              <option value="">Select R&amp;D staff</option>
+                              {projectManagerOptions.map((staff) => (
+                                <option key={staff.value} value={staff.value}>{staff.label}</option>
+                              ))}
+                            </select>
+                            {errors.projectManager && <p className="mt-1 text-xs text-red-600">{errors.projectManager}</p>}
+                          </div>
+                          <div>
+                            <label className="mb-1.5 block text-xs font-semibold text-gray-700">Subject</label>
+                            <input
+                              value={rndAllocation.subject}
+                              onChange={(event) => {
+                                setRndAllocation((previous) => ({ ...previous, subject: event.target.value }))
+                                setErrors((previous) => ({ ...previous, subject: "" }))
+                              }}
+                              placeholder="Enter task title"
+                              className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm text-gray-700"
+                            />
+                            {errors.subject && <p className="mt-1 text-xs text-red-600">{errors.subject}</p>}
+                          </div>
+                          <div>
+                            <label className="mb-1.5 block text-xs font-semibold text-gray-700">Completion Date</label>
+                            <input
+                              type="date"
+                              min={today}
+                              value={rndAllocation.completionDate}
+                              onChange={(event) => {
+                                setRndAllocation((previous) => ({ ...previous, completionDate: event.target.value }))
+                                setErrors((previous) => ({ ...previous, completionDate: "" }))
+                              }}
+                              className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm text-gray-700"
+                            />
+                            {errors.completionDate && <p className="mt-1 text-xs text-red-600">{errors.completionDate}</p>}
+                          </div>
+                          <div>
+                            <label className="mb-1.5 block text-xs font-semibold text-gray-700">Completion Time</label>
+                            <input
+                              type="time"
+                              value={rndAllocation.completionTime}
+                              onChange={(event) => {
+                                setRndAllocation((previous) => ({ ...previous, completionTime: event.target.value }))
+                                setErrors((previous) => ({ ...previous, completionTime: "" }))
+                              }}
+                              className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm text-gray-700"
+                            />
+                            {errors.completionTime && <p className="mt-1 text-xs text-red-600">{errors.completionTime}</p>}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                   {/* Allocation Checkbox */}
                   {formData.followupType === "infollowup" && (
                     <label className="flex items-start gap-3 cursor-pointer bg-white/70 rounded-xl p-3.5 border border-white hover:bg-white transition-colors group">
@@ -3847,6 +4186,65 @@ console.log("hhh")
                   ) : (
                     <span>{isHaveEditchoice ? "UPDATE" : "SUBMIT"}</span>
                   )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {showAddPrimaryProduct && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/60 p-4">
+            <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b px-6 py-4">
+                <div>
+                  <h3 className="font-bold text-gray-800">Add Primary Product</h3>
+                  <p className="text-xs text-gray-500">
+                    {toSafeUpper(selectedData?.customerName?.customerName)}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setShowAddPrimaryProduct(false)}>
+                  <X className="h-5 w-5 text-gray-500" />
+                </button>
+              </div>
+              <div className="space-y-4 p-6">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-600">Product</label>
+                  <select
+                    value={primaryProductForm.productId}
+                    onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, productId: event.target.value }))}
+                    className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm"
+                  >
+                    <option value="">Select primary product</option>
+                    {primaryProductOptions.map((product) => (
+                      <option key={product._id} value={product._id}>
+                        {product.productName || product.shortName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-600">License Number</label>
+                  <input
+                    inputMode="numeric"
+                    value={primaryProductForm.licenseNumber}
+                    onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, licenseNumber: event.target.value.replace(/\D/g, "") }))}
+                    className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm"
+                    placeholder="Enter license number"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-gray-600">Application Date</label>
+                  <input
+                    type="date"
+                    value={primaryProductForm.applicationDate}
+                    onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, applicationDate: event.target.value }))}
+                    className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-3 border-t px-6 py-4">
+                <button type="button" onClick={() => setShowAddPrimaryProduct(false)} className="rounded-xl border px-4 py-2 text-sm font-semibold text-gray-700">Cancel</button>
+                <button type="button" disabled={addingPrimaryProduct} onClick={handleAddPrimaryProduct} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                  {addingPrimaryProduct ? "Adding..." : "Add Product"}
                 </button>
               </div>
             </div>

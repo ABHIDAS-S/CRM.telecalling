@@ -1,38 +1,44 @@
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect } from "react"
+import { useNavigate } from "react-router-dom"
 
+const getTokenExpiry = (token) => {
+  try {
+    const payload = token.split(".")[1]
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/")
+    const paddedBase64 = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")
+    const decoded = JSON.parse(window.atob(paddedBase64))
+    return Number(decoded.exp) * 1000
+  } catch {
+    return null
+  }
+}
+
+const clearSession = () => {
+  localStorage.clear()
+  sessionStorage.clear()
+}
 
 const useAutoLogout = (isActive) => {
-  const navigate = useNavigate();
+  const navigate = useNavigate()
 
   useEffect(() => {
-    if (!isActive) return; // ✅ control here
+    if (!isActive) return undefined
 
-    let timer;
-
+    const token = localStorage.getItem("authToken")
+    const expiresAt = token && getTokenExpiry(token)
     const logout = () => {
-      console.log("User inactive → logout");
-      navigate("/");
-    };
+      clearSession()
+      navigate("/", { replace: true })
+    }
 
-    const resetTimer = () => {
-      clearTimeout(timer);
-      timer = setTimeout(logout, 60 * 60 * 1000);
-    };
+    if (!expiresAt || expiresAt <= Date.now()) {
+      logout()
+      return undefined
+    }
 
-    window.addEventListener("mousemove", resetTimer);
-    window.addEventListener("keydown", resetTimer);
-    window.addEventListener("click", resetTimer);
+    const timeout = window.setTimeout(logout, expiresAt - Date.now())
+    return () => window.clearTimeout(timeout)
+  }, [isActive, navigate])
+}
 
-    resetTimer();
-
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("mousemove", resetTimer);
-      window.removeEventListener("keydown", resetTimer);
-      window.removeEventListener("click", resetTimer);
-    };
-  }, [isActive]); // ✅ dependency added
-};
-
-export default useAutoLogout;
+export default useAutoLogout

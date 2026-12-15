@@ -7944,10 +7944,12 @@ console.log("userrrrr",user?.password)
 
 export const Logout = (req, res) => {
   try {
+    const isSecureEnvironment = process.env.NODE_ENV !== "development"
     res.clearCookie("jwt_primary", {
       httpOnly: true,
-      secure: true,      // use true in production (HTTPS)
-      sameSite: "strict" // must match options when you set cookie
+      secure: isSecureEnvironment,
+      sameSite: isSecureEnvironment ? "none" : "lax",
+      path: "/"
     });
 
     res.status(200).json({ message: "Logged out successfully" });

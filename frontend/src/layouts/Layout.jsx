@@ -20,9 +20,7 @@ import {
   getLocalStorageItem,
   setLocalStorageItem
 } from "../helper/localstorage"
-import useIdleLogout from "../components/common/useIdleLogout"
 const Layout = () => {
-  useIdleLogout()
   const location = useLocation()
   const dispatch = useDispatch()
   const headerRef = useRef(null)

@@ -956,7 +956,9 @@ export default function CollectionUpdate() {
                     : forcefullyclosedLeads.length > 0 && isforcefullyclosed
                       ? "Force Closed"
                       : "Pending Collections"
-                  : "Collection Leads"}
+                  : verifiedLead
+                    ? "Approved Collections"
+                    : "Pending Collections"}
               </h2>
 
               <span className="hidden shrink-0 text-xs font-semibold text-slate-400 sm:inline">
@@ -1124,8 +1126,7 @@ export default function CollectionUpdate() {
               </label>
             )}
 
-            {isdepartmentisAccountant && (
-              <label
+            <label
                 className={`
           flex h-8 cursor-pointer items-center justify-between gap-2
           rounded-lg border px-2.5 transition
@@ -1152,7 +1153,11 @@ export default function CollectionUpdate() {
             ${verifiedLead ? "text-emerald-700" : "text-slate-600"}
           `}
                 >
-                  {verifiedLead ? "Verified" : "Pending"}
+                  {verifiedLead
+                    ? isdepartmentisAccountant
+                      ? "Verified"
+                      : "Approved"
+                    : "Pending"}
                 </span>
 
                 <span
@@ -1171,7 +1176,6 @@ export default function CollectionUpdate() {
                   />
                 </span>
               </label>
-            )}
           </div>
         </section>
         <section className="relative z-0 flex min-h-0 flex-1 flex-col p-2 md:p-3">

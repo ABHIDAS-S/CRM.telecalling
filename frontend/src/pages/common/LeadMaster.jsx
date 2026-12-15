@@ -1683,6 +1683,25 @@ const LeadMaster = ({
         ? true
         : "Mobile number is required to close the lead"
   })
+
+  const scrollToFirstValidationError = (formErrors) => {
+    const fieldName = Object.keys(formErrors)[0]
+    if (!fieldName) return
+
+    window.requestAnimationFrame(() => {
+      const fieldWrapper = document.querySelector(
+        `[data-validation-field="${fieldName}"]`
+      )
+      const field = fieldWrapper || document.getElementsByName(fieldName)[0]
+      if (!field) return
+
+      field.scrollIntoView({ behavior: "smooth", block: "center" })
+      const focusTarget = field.matches("input, select, textarea, button")
+        ? field
+        : field.querySelector("input, select, textarea, button, [tabindex]")
+      focusTarget?.focus({ preventScroll: true })
+    })
+  }
   const today = new Date().toISOString().split("T")[0]
   console.log(Data?.[0]?.customerName)
   console.log(Data?.[0]?.customerName?._id)
@@ -5519,7 +5538,7 @@ console.log(licenses)
           {licenseloading && <FullScreenLoader text="Checking..." />}
 
           <form
-            onSubmit={handleSubmitMain(onSubmit)}
+            onSubmit={handleSubmitMain(onSubmit, scrollToFirstValidationError)}
             className="bg-white p-4"
             style={{ fontFamily: "'Segoe UI', sans-serif" }}
           >
@@ -5867,7 +5886,7 @@ convertexcel
                       </p>
                     )}
                   </div>
-                  <div>
+                  <div data-validation-field="source">
                     <label className="block text-xs font-semibold text-gray-600 mb-1">
                       Source of Lead
                     </label>
@@ -5905,19 +5924,24 @@ convertexcel
                       name="partnerSelection"
                       control={controlMain}
                       render={({ field }) => (
-                        <ModernMenuSelect
-                          value={field.value || ""}
-                          onChange={field.onChange}
+                        <Select
+                          value={partnerCustomerOptions
+                            .map((partnerCustomer) => ({
+                              value: partnerCustomer.value,
+                              label: `${partnerCustomer.label}${partnerCustomer.mobile ? ` - ${partnerCustomer.mobile}` : ""}`
+                            }))
+                            .find((option) => option.value === field.value) || null}
+                          onChange={(option) => field.onChange(option?.value || "")}
                           isDisabled={isReadOnly}
-                          placeholder="Select partner"
+                          isSearchable
+                          placeholder="Search or select partner"
                           options={partnerCustomerOptions.map((partnerCustomer) => ({
                             value: partnerCustomer.value,
-                            label: `${partnerCustomer.label}${
-                              partnerCustomer.mobile
-                                ? ` - ${partnerCustomer.mobile}`
-                                : ""
-                            }`
+                            label: `${partnerCustomer.label}${partnerCustomer.mobile ? ` - ${partnerCustomer.mobile}` : ""}`
                           }))}
+                          styles={modernMenuSelectStyles}
+                          menuPortalTarget={typeof document === "undefined" ? null : document.body}
+                          noOptionsMessage={() => "No matching partner found"}
                         />
                       )}
                     />
@@ -5948,7 +5972,7 @@ convertexcel
                     </div>
                   )}
                   {process === "Registration" && showInput && isZeroAmountLead && (
-                    <div>
+                    <div data-validation-field="zeroAmountTask">
                       <label className="block text-xs font-semibold text-gray-600 mb-1">
                         Direct task allocation <span className="text-red-500">*</span>
                       </label>
@@ -6022,7 +6046,7 @@ convertexcel
 
                 {process === "Registration" && selfAllocation && showInput && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
+                    <div data-validation-field="allocationType">
                       <label className="block text-xs font-semibold text-gray-600 mb-1">
                         Allocation Type
                       </label>
@@ -6632,7 +6656,7 @@ convertexcel
 
           {popupOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm px-4">
-              <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+              <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
                 <div className="p-6">
                   <div className="flex items-start gap-4">
                     <div className="flex h-12 w-12 items-center justify-center rounded-full bg-orange-100 text-orange-600 shadow-sm">
@@ -6664,24 +6688,50 @@ convertexcel
 
                       {existingOpenLeads.length > 0 && (
                         <div className="mt-4 overflow-hidden rounded-xl border border-amber-100 bg-amber-50/50">
-                          <div className="grid grid-cols-[110px_minmax(0,1fr)_auto] gap-3 border-b border-amber-100 bg-amber-100/70 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-amber-900">
+                          <div className="grid grid-cols-[72px_minmax(0,1.1fr)_minmax(0,1.15fr)_82px_76px] gap-2 border-b border-amber-100 bg-amber-100/70 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-amber-900">
                             <span>Lead ID</span>
                             <span>Product</span>
-                            <span>Amount</span>
+                            <span>Lead By</span>
+                            <span className="text-center">Lead Date</span>
+                            <span className="text-right">Amount</span>
                           </div>
-                          <div className="max-h-48 overflow-y-auto divide-y divide-amber-100">
+                          <div className="divide-y divide-amber-100">
                             {existingOpenLeads.map((lead, index) => (
                               <div
                                 key={`${lead.leadId || "lead"}-${index}`}
-                                className="grid grid-cols-[110px_minmax(0,1fr)_auto] gap-3 px-3 py-2.5 text-sm text-slate-700"
+                                className="grid grid-cols-[72px_minmax(0,1.1fr)_minmax(0,1.15fr)_82px_76px] gap-2 px-3 py-2.5 text-sm text-slate-700"
                               >
                                 <span className="font-semibold text-slate-900">
                                   {lead.leadId || "-"}
                                 </span>
-                                <span className="truncate" title={(lead.products || []).join(", ")}>
-                                  {(lead.products || []).join(", ") || "-"}
+                                <span className="group relative min-w-0">
+                                  <span className="block truncate">
+                                    {(lead.products || []).join(", ") || "-"}
+                                  </span>
+                                  <span
+                                    role="tooltip"
+                                    className="pointer-events-none invisible absolute left-0 top-full z-30 mt-2 max-w-64 rounded-lg bg-black px-2.5 py-1.5 text-xs font-medium leading-5 text-white opacity-0 shadow-xl transition-all duration-150 group-hover:visible group-hover:opacity-100"
+                                  >
+                                    {(lead.products || []).join(", ") || "-"}
+                                  </span>
                                 </span>
-                                <span className="whitespace-nowrap font-semibold text-emerald-700">
+                                <span className="group relative min-w-0">
+                                  <span className="block truncate">
+                                    {lead.leadBy || "-"}
+                                  </span>
+                                  <span
+                                    role="tooltip"
+                                    className="pointer-events-none invisible absolute left-0 top-full z-30 mt-2 max-w-52 rounded-lg bg-black px-2.5 py-1.5 text-xs font-medium leading-5 text-white opacity-0 shadow-xl transition-all duration-150 group-hover:visible group-hover:opacity-100"
+                                  >
+                                    {lead.leadBy || "-"}
+                                  </span>
+                                </span>
+                                <span className="whitespace-nowrap text-center text-xs text-slate-600">
+                                  {lead.leadDate
+                                    ? new Date(lead.leadDate).toLocaleDateString("en-GB")
+                                    : "-"}
+                                </span>
+                                <span className="whitespace-nowrap text-right font-semibold text-emerald-700">
                                   ₹ {Number(lead.amount || 0).toLocaleString("en-IN")}
                                 </span>
                               </div>

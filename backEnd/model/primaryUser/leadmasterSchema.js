@@ -179,6 +179,7 @@ const activityLogItemSchema = new mongoose.Schema(
       default: null,
     },
     taskDescription: { type: String, trim: true, default: "" },
+    taggedLicenseNumber: { type: Number, default: null, set: toNullableNumber },
     taskTitle: { type: String, trim: true, default: "" },
     allocationDescription: { type: String, trim: true, default: "" },
     taskRemark: { type: String, trim: true, default: "" },
@@ -369,6 +370,11 @@ const leadSchema = new mongoose.Schema(
       },
     ],
     reallocatedTo: { type: Boolean, default: false },
+    projectManager: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Staff",
+      default: null,
+    },
     activityLog: {
       type: [activityLogItemSchema],
       default: [],
