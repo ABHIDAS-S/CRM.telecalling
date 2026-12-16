@@ -17214,6 +17214,7 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
             $ifNull: [{ $arrayElemAt: ["$assignedDeveloper.name", 0] }, ""]
           },
           assignedDeveloperId: 1,
+          projectManagerId: 1,
           projectManager: {
             $ifNull: [{ $arrayElemAt: ["$projectManager.name", 0] }, ""]
           },
@@ -17649,6 +17650,7 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
     const {
       leadDocId,
       allocatedTo,
+      projectManager,
       allocationDate,
       allocationTime,
       expectedStartDate,
@@ -17662,11 +17664,12 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
     if (
       !isValidObjectId(leadDocId) ||
       !isValidObjectId(allocatedTo) ||
+      !isValidObjectId(projectManager) ||
       !isValidObjectId(allocatedBy)
     ) {
       return res.status(400).json({
         success: false,
-        message: "Valid lead and user IDs are required"
+        message: "Valid lead, developer, and project manager IDs are required"
       });
     }
 
@@ -17684,7 +17687,7 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
       });
     }
 
-    const [task, assigningStaff, assigningAdmin, assignedStaff] =
+    const [task, assigningStaff, assigningAdmin, assignedStaff, projectManagerStaff] =
       await Promise.all([
         Task.findById(codingAndQcTaskId).select("taskName").lean(),
         Staff.findById(allocatedBy).select("_id").lean(),
@@ -17692,7 +17695,8 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
         Staff.findById(allocatedTo)
           .select("_id department")
           .populate({ path: "department", select: "department" })
-          .lean()
+          .lean(),
+        Staff.findById(projectManager).select("_id").lean()
       ]);
 
     if (!task) {
@@ -17713,6 +17717,13 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Assigned developer must be a staff user"
+      });
+    }
+
+    if (!projectManagerStaff) {
+      return res.status(400).json({
+        success: false,
+        message: "Project manager must be a staff user"
       });
     }
 
@@ -17777,6 +17788,7 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
           allocatedBy,
           allocatedToModel: "Staff",
           allocatedByModel: assigningStaff ? "Staff" : "Admin",
+          projectManager: projectManagerStaff._id,
           dueDate: expectedCompletionDate || allocationDate || new Date()
         }
       },

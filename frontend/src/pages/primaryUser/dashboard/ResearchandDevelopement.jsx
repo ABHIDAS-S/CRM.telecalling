@@ -219,6 +219,7 @@ const toWorkItem = (lead) => ({
   assignedDeveloper: lead.assignedDeveloper || "",
   assignedDeveloperId: lead.assignedDeveloperId || "",
   projectManager: lead.projectManager || "",
+  projectManagerId: lead.projectManagerId || "",
   allocatedBy: lead.allocatedBy || "",
   allocatedTo: lead.allocatedTo || lead.assignedDeveloper || "",
   isSelfAllocated: Boolean(lead.isSelfAllocated),
@@ -255,6 +256,7 @@ export default function ResearchandDevelopement() {
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const [developmentStaff, setDevelopmentStaff] = useState([])
+  const [projectManagers, setProjectManagers] = useState([])
   const [nextAllocationTasks, setNextAllocationTasks] = useState([])
   const [refreshKey, setRefreshKey] = useState(0)
   const [selectedWork, setSelectedWork] = useState(null)
@@ -323,15 +325,27 @@ export default function ResearchandDevelopement() {
       try {
         const response = await api.get("/auth/getallUsers?isVerified=true")
         const users = response.data?.data?.allusers || []
-        const researchAndDevelopmentUsers = users.filter(
+        const verifiedStaff = users.filter(
+          (user) =>
+            user?._id &&
+            user?.isVerified === true &&
+            (String(user?.role || "").toLowerCase() === "staff" || Boolean(user?.department))
+        )
+        const researchAndDevelopmentUsers = verifiedStaff.filter(
           (user) =>
             user.department?.department?.trim().toLowerCase() ===
             "research and development"
         )
 
-        if (active) setDevelopmentStaff(researchAndDevelopmentUsers)
+        if (active) {
+          setDevelopmentStaff(researchAndDevelopmentUsers)
+          setProjectManagers(verifiedStaff)
+        }
       } catch {
-        if (active) setDevelopmentStaff([])
+        if (active) {
+          setDevelopmentStaff([])
+          setProjectManagers([])
+        }
       }
     }
 
@@ -424,7 +438,7 @@ export default function ResearchandDevelopement() {
       allocationDate: item.followupClosedDate,
       allocationTime: getCurrentTime(),
       assignedBy: loggedUser?.name || "",
-      projectManager: item.projectManager || "",
+      projectManager: item.projectManagerId || "",
       assignedDeveloper: item.assignedDeveloper || "",
       priority: item.priority,
       expectedCompletionDate: item.expectedCompletionDate
@@ -518,6 +532,7 @@ export default function ResearchandDevelopement() {
       await api.post("/lead/rnd-allocation", {
         leadDocId: selectedWork.leadDocId,
         allocatedTo: allocation.assignedDeveloper,
+        projectManager: allocation.projectManager,
         allocationDate: allocation.allocationDate,
         allocationTime: allocation.allocationTime,
         expectedCompletionDate: allocation.expectedCompletionDate
@@ -727,7 +742,7 @@ export default function ResearchandDevelopement() {
           </div>
         </section>
       </div>
-      {modal === "allocation" && <AllocationModal work={selectedWork} value={allocation} developmentStaff={developmentStaff} onChange={setAllocation} onClose={() => setModal(null)} onSubmit={saveAllocation} />}
+      {modal === "allocation" && <AllocationModal work={selectedWork} value={allocation} developmentStaff={developmentStaff} projectManagers={projectManagers} onChange={setAllocation} onClose={() => setModal(null)} onSubmit={saveAllocation} />}
       {modal === "update" && <WorkUpdateModal work={selectedWork} value={update} developmentStaff={developmentStaff} onChange={setUpdate} onClose={() => setModal(null)} onSubmit={saveUpdate} />}
       {modal === "end-task" && <EndTaskModal work={endTaskWork} value={taskDescription} onChange={setTaskDescription} onClose={() => setModal(null)} onSubmit={saveEndTask} />}
       {modal === "timeline" && <TaskTimelineModal work={timelineWork} onClose={() => setModal(null)} />}
@@ -790,7 +805,7 @@ function Field({ label, children }) {
 const inputClass = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
 const selectClass = "h-10 w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 shadow-sm outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
 
-function AllocationModal({ work, value, developmentStaff, onChange, onClose, onSubmit }) {
+function AllocationModal({ work, value, developmentStaff, projectManagers, onChange, onClose, onSubmit }) {
   const set = (key, nextValue) => onChange((current) => ({ ...current, [key]: nextValue }))
   return <ModalShell title="Allocate development work" subtitle={`${work.id} · ${work.work}`} onClose={onClose} scrollable={false}>
     <form onSubmit={onSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -806,7 +821,7 @@ function AllocationModal({ work, value, developmentStaff, onChange, onClose, onS
 
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <Field label="Assigned by"><input readOnly value={value.assignedBy || "-"} className={inputClass} /></Field>
-          <Field label="Project Manager"><input readOnly value={value.projectManager || "-"} className={inputClass} /></Field>
+          <Field label="Project Manager"><select required value={value.projectManager} onChange={(e) => set("projectManager", e.target.value)} className={selectClass} disabled={projectManagers.length === 0}><option value="">{projectManagers.length ? "Select project manager" : "No staff available"}</option>{projectManagers.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
           <Field label="Assigned developer"><select required value={value.assignedDeveloper} onChange={(e) => set("assignedDeveloper", e.target.value)} className={selectClass} disabled={developmentStaff.length === 0}><option value="">{developmentStaff.length ? "Select R&D staff" : "No R&D staff available"}</option>{developmentStaff.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
           <Field label="Priority"><select value={value.priority} onChange={(e) => set("priority", e.target.value)} className={selectClass}>{["High", "Medium", "Low"].map((priority) => <option key={priority}>{priority}</option>)}</select></Field>
           <section className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
