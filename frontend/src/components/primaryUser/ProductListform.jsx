@@ -96,7 +96,10 @@ const ProductListform = ({ productlist = [], loading }) => {
 
         return {
           ...product,
-          selected: filteredSelected
+          // Keep every linked branch. The selected branch only decides
+          // whether this product is visible; Edit must receive the complete
+          // set so linked branches are never dropped on save.
+          visibleInSelectedBranch: filteredSelected
         }
       })
       .filter(Boolean)
@@ -282,6 +285,7 @@ const ProductListform = ({ productlist = [], loading }) => {
                 <th className="border-b border-gray-300 px-4 py-3">
                   Company Name
                 </th>
+                <th className="border-b border-gray-300 px-4 py-3">Branch</th>
 
                 <th className="border-b border-gray-300 px-4 py-3">
                   Product Name
@@ -301,6 +305,9 @@ const ProductListform = ({ productlist = [], loading }) => {
                     <tr key={`${product._id}-${item.branch_id}-${itemIndex}`}>
                       <td className="whitespace-nowrap px-4 py-3 text-xs text-black sm:text-sm">
                         {item.company_id?.companyName || item.companyName || "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-xs text-black sm:text-sm">
+                        {item.branch_id?.branchName || item.branchName || "—"}
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3 text-xs text-black sm:text-sm">
@@ -348,7 +355,7 @@ const ProductListform = ({ productlist = [], loading }) => {
               ) : (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="px-6 py-4 text-center text-sm text-gray-500"
                   >
                     {loading ? (

@@ -1718,16 +1718,8 @@ export default function AdminHeader({
             label: "Lead ( Staff / Product )",
             icon: FiBox
           },
-          {
-            to: "/admin/reports/sales-funel",
-            label: "Sales Funnel",
-            icon: FiFilter
-          },
-          {
-            to: "/admin/transaction/lead/taskAnalysis",
-            label: "Task Analysis",
-            icon: FiCheckSquare
-          },
+          // Sales Funnel and Task Analysis are temporarily hidden. Their
+          // routes remain available for direct access.
           {
             to: "/admin/transaction/lead/leadFollowUp",
             label: "In Follow-Up",

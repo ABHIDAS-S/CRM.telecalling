@@ -4723,6 +4723,31 @@ export const UpdateCollection = async (req, res) => {
       return res.status(400).json({ message: "Missing customerId" })
     }
 
+    const requiredCustomerFields = [
+      ["address1", formData.address1 ?? formData.address],
+      ["email", formData.email],
+      ["country", formData.country],
+      ["state", formData.state],
+      ["GST registration", formData.registrationType]
+    ]
+    const missingCustomerField = requiredCustomerFields.find(
+      ([, value]) => !String(value || "").trim()
+    )
+    if (missingCustomerField) {
+      return res.status(400).json({
+        message: `${missingCustomerField[0]} is required for collection update`
+      })
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+      return res.status(400).json({ message: "Enter a valid email address" })
+    }
+    if (
+      formData.registrationType === "regular" &&
+      !String(formData.registrationNo || "").trim()
+    ) {
+      return res.status(400).json({ message: "GST number is required" })
+    }
+
     const paymentMode = paymentData?.paymentMode ?? formData?.paymentMode
     if (!COLLECTION_PAYMENT_MODES.has(paymentMode)) {
       return res.status(400).json({ message: "Select a valid mode of payment" })
@@ -4739,14 +4764,19 @@ export const UpdateCollection = async (req, res) => {
         {
           $set: {
             customerName: formData.customerName,
-            address1: formData.address,
+            address1: formData.address1 ?? formData.address,
+            address2: formData.address2 ?? "",
             email: formData.email,
             mobile: formData?.mobile,
             registrationType: formData?.registrationType,
+            registrationNo: formData?.registrationNo,
             country: formData?.country,
             state: formData?.state,
             city: formData?.city,
-            pincode: formData?.pincode
+            pincode: formData?.pincode ?? formData?.pin,
+            ...(formData?.partnerSelection
+              ? { partnerSelection: formData.partnerSelection }
+              : {})
           }
         },
         { new: true, session }
@@ -5791,6 +5821,25 @@ export const Leadclosing = async (req, res) => {
         .json({ message: "leadData must be a non-empty array" });
     }
 
+    const enhancedServiceWithoutTag = leadData.find((item) => {
+      if (!isEnhancedService(item)) return false;
+
+      return ![
+        ...(Array.isArray(item?.licenseNumbers) ? item.licenseNumbers : []),
+        ...(Array.isArray(item?.taggeddata) ? item.taggeddata : []),
+        { licenseNumber: item?.licenseNumber ?? item?.licensenumber }
+      ].some((tag) =>
+        isNonEmpty(tag?.licenseNumber ?? tag?.licensenumber)
+      );
+    });
+    if (enhancedServiceWithoutTag) {
+      return res.status(400).json({
+        message: `Tagged license number is required for ${
+          enhancedServiceWithoutTag?.productorServiceName || "Enhanced Service"
+        }`
+      });
+    }
+
     if (!data?.customerName) {
       return res.status(400).json({ message: "Customer id is required" });
     }
@@ -5952,11 +6001,28 @@ export const Leadclosing = async (req, res) => {
       const mappedleadData = adjustedItems.map(
         ({ item, finalNetAmount, scaledProductPrice, scaledTaxAmount }) => {
           const enhancedService = isEnhancedService(item);
+          const rawLicenseNumbers = Array.isArray(item?.licenseNumbers)
+            ? item.licenseNumbers
+            : [];
+          // Older/newly-selected Enhanced Service rows can submit the chosen
+          // tag in the row's direct license field. Store it as a lead tag.
+          const licenseNumbers =
+            enhancedService &&
+            rawLicenseNumbers.length === 0 &&
+            isNonEmpty(item?.licenseNumber ?? item?.licensenumber)
+              ? [
+                  {
+                    licenseNumber: item?.licenseNumber ?? item?.licensenumber,
+                    productorServiceId: item?.productorServiceId || null,
+                    productorServiceName: item?.productorServiceName || ""
+                  }
+                ]
+              : rawLicenseNumbers;
 
           return {
             licenseNumber: normalizeLicenseNumberValue(item?.licenseNumber),
-            licenseNumbers: !enhancedService && Array.isArray(item?.licenseNumbers)
-              ? item.licenseNumbers.map((license) => ({
+            licenseNumbers: licenseNumbers
+              ? licenseNumbers.map((license) => ({
                 ...(license?.toObject ? license.toObject() : license),
                 licenseNumber: normalizeLicenseNumberValue(license?.licenseNumber),
                 productorServiceId: license?.productorServiceId || null,
@@ -15223,7 +15289,14 @@ export const getverifiedCollectionLeads = async (req, res) => {
 
 export const GetcollectionLeads = async (req, res) => {
   try {
-    const { selectedBranch, isAccountant, loggeduserby, verified } = req.query;
+    const {
+      selectedBranch,
+      isAccountant,
+      loggeduserby,
+      verified,
+      verifiedFrom,
+      verifiedTo
+    } = req.query;
 
 
     if (!mongoose.Types.ObjectId.isValid(selectedBranch)) {
@@ -15235,6 +15308,19 @@ export const GetcollectionLeads = async (req, res) => {
     const branchId = new mongoose.Types.ObjectId(selectedBranch);
     const accountantMode = isAccountant === "true";
     const verifiedBool = verified === "true";
+    const toIndianDateBoundary = (value, endOfDay = false) => {
+      if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+      const boundary = new Date(
+        `${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+05:30`
+      );
+      return Number.isNaN(boundary.getTime()) ? null : boundary;
+    };
+    const verifiedFromDate = verifiedBool
+      ? toIndianDateBoundary(verifiedFrom)
+      : null;
+    const verifiedToDate = verifiedBool
+      ? toIndianDateBoundary(verifiedTo, true)
+      : null;
 
     // Removes null, undefined, strings, numbers, etc. from arrays.
     const validObjects = (value) => {
@@ -15434,7 +15520,7 @@ export const GetcollectionLeads = async (req, res) => {
       services
     ] = await Promise.all([
       Customer.find({ _id: { $in: [...ids.customers] } })
-        .select("customerName")
+        .select("customerName mobile email address1 address2 pincode country state city registrationType registrationNo partnerSelection")
         .lean(),
 
       Partner.find({ _id: { $in: [...ids.partners] } })
@@ -15519,9 +15605,16 @@ export const GetcollectionLeads = async (req, res) => {
           })
         );
 
-        const filteredPaymentHistory = paymentHistoryWithIndex.filter(
-          (history) => history.paymentVerified === verifiedBool
-        );
+        const filteredPaymentHistory = paymentHistoryWithIndex.filter((history) => {
+          if (history.paymentVerified !== verifiedBool) return false;
+          if (!verifiedBool || (!verifiedFromDate && !verifiedToDate)) return true;
+
+          const verifiedAt = new Date(history.verifiedAt);
+          if (Number.isNaN(verifiedAt.getTime())) return false;
+          if (verifiedFromDate && verifiedAt < verifiedFromDate) return false;
+          if (verifiedToDate && verifiedAt > verifiedToDate) return false;
+          return true;
+        });
 
         const hasOutstandingBalance = Number(lead?.balanceAmount || 0) > 0;
         if (
@@ -16436,6 +16529,10 @@ export const GetownLeadList = async (req, res) => {
       productModel,
       categoryId,
       status = "all",
+      leadBy,
+      closedBy,
+      taskId,
+      taskStatus,
     } = req.query;
     if (
       !mongoose.Types.ObjectId.isValid(userId) ||
@@ -16496,7 +16593,7 @@ export const GetownLeadList = async (req, res) => {
     }
 
     const normalizedStatus = String(status).toLowerCase();
-    if (!['all', 'other', 'lost', 'completed'].includes(normalizedStatus)) {
+    if (!['all', 'live', 'other', 'lost', 'completed'].includes(normalizedStatus)) {
       return res.status(400).json({ message: "Invalid lead status" });
     }
 
@@ -16504,9 +16601,76 @@ export const GetownLeadList = async (req, res) => {
       query.leadConfirmed = true;
     } else if (normalizedStatus === "lost") {
       query.leadLost = true;
-    } else if (normalizedStatus === "other") {
+    } else if (["live", "other"].includes(normalizedStatus)) {
       query.leadConfirmed = { $ne: true };
       query.leadLost = { $ne: true };
+    }
+
+    if (leadBy) {
+      if (!mongoose.Types.ObjectId.isValid(leadBy)) {
+        return res.status(400).json({ message: "Invalid lead-by user id" });
+      }
+      query.leadBy = new mongoose.Types.ObjectId(leadBy);
+    }
+
+    const activityFilters = [];
+    const normalizedTaskStatus = String(taskStatus || "").toLowerCase();
+    if (normalizedTaskStatus && !["pending", "completed"].includes(normalizedTaskStatus)) {
+      return res.status(400).json({ message: "Invalid task status" });
+    }
+    if (normalizedTaskStatus && !taskId) {
+      return res.status(400).json({ message: "Select a task before filtering by task status" });
+    }
+    if (taskId) {
+      if (!mongoose.Types.ObjectId.isValid(taskId)) {
+        return res.status(400).json({ message: "Invalid task id" });
+      }
+      const selectedTaskId = new mongoose.Types.ObjectId(taskId);
+      const selectedTaskMatch = {
+        $or: [{ taskId: selectedTaskId }, { taskBy: selectedTaskId }]
+      };
+      const taskStatusMatch =
+        normalizedTaskStatus === "pending"
+          ? {
+              taskClosed: { $ne: true },
+              taskStatus: { $ne: "Completed" },
+              taskCompletedAt: null
+            }
+          : normalizedTaskStatus === "completed"
+            ? {
+                $or: [
+                  { taskClosed: true },
+                  { taskStatus: "Completed" },
+                  { taskCompletedAt: { $ne: null } }
+                ]
+              }
+            : null;
+
+      activityFilters.push({
+        activityLog: {
+          $elemMatch: taskStatusMatch
+            ? { $and: [selectedTaskMatch, taskStatusMatch] }
+            : selectedTaskMatch
+        }
+      });
+    }
+
+    if (closedBy && normalizedStatus === "completed") {
+      if (!mongoose.Types.ObjectId.isValid(closedBy)) {
+        return res.status(400).json({ message: "Invalid closed-by user id" });
+      }
+      activityFilters.push({
+        activityLog: {
+          $elemMatch: {
+            submittedUser: new mongoose.Types.ObjectId(closedBy),
+            followupClosed: true
+          }
+        }
+      });
+    }
+
+    if (activityFilters.length) {
+      query.$and = [...(query.$and || []), ...activityFilters];
     }
 
     if (Object.keys(leadForMatch).length > 0) {
@@ -16841,8 +17005,9 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
       {
         $set: {
           // Completion submissions also reference Coding & QC through taskBy,
-          // but have no assignee or task state. Only an allocation record may
-          // determine the developer and status shown on the R&D dashboard.
+          // but have no schedule/title. Include the initial Follow-Up
+          // allocation even before a developer is assigned so its delivery
+          // schedule and task title are available to the R&D dashboard.
           rndAllocationLogs: {
             $filter: {
               input: "$activityLog",
@@ -16850,7 +17015,17 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
               cond: {
                 $and: [
                   { $eq: ["$$log.taskId", codingAndQcTaskId] },
-                  { $ne: ["$$log.taskallocatedTo", null] }
+                  {
+                    $or: [
+                      { $ne: ["$$log.taskallocatedTo", null] },
+                      {
+                        $and: [
+                          { $ne: [{ $ifNull: ["$$log.taskTitle", ""] }, ""] },
+                          { $ne: ["$$log.expectedCompletionDate", null] }
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
             }

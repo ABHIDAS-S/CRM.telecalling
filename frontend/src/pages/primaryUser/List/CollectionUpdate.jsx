@@ -58,6 +58,13 @@ const getLeadProductNames = (lead) =>
     })
     .filter(Boolean)
 
+const toLocalDateInputValue = (date) => {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
 export default function CollectionUpdate() {
   console.log("hh")
   const [showFullName, setShowFullName] = useState(false)
@@ -89,6 +96,13 @@ export default function CollectionUpdate() {
   const [selectedLeadId, setselectedLeadId] = useState(null)
   console.log(selectedLeadId)
   const [verifiedLead, setverifiedLead] = useState(false)
+  const [approvedFromDate, setApprovedFromDate] = useState(() => {
+    const today = new Date()
+    return toLocalDateInputValue(new Date(today.getFullYear(), today.getMonth(), 1))
+  })
+  const [approvedToDate, setApprovedToDate] = useState(() =>
+    toLocalDateInputValue(new Date())
+  )
   console.log(verifiedLead)
   const [companyBranches, setcompanyBranches] = useState(null)
   const [balanceAmount, setBalanceAmount] = useState(null)
@@ -125,7 +139,7 @@ export default function CollectionUpdate() {
   } = UseFetch(
     selectedreduxbranch &&
       loggedUser &&
-      `/lead/collectionLeads?selectedBranch=${selectedreduxbranch}&verified=${verifiedLead}&isAccountant=${isdepartmentisAccountant}&loggeduserby=${loggedUser._id}`
+      `/lead/collectionLeads?selectedBranch=${selectedreduxbranch}&verified=${verifiedLead}&isAccountant=${isdepartmentisAccountant}&loggeduserby=${loggedUser._id}&verifiedFrom=${approvedFromDate}&verifiedTo=${approvedToDate}`
   )
   console.log(selectedreduxbranch)
   console.log(verifiedLead)
@@ -989,7 +1003,7 @@ export default function CollectionUpdate() {
             className="
       mt-2 grid grid-cols-1 gap-1.5
       sm:grid-cols-[minmax(0,1fr)_auto]
-      lg:grid-cols-[minmax(220px,1fr)_auto_auto_auto]
+      lg:grid-cols-[minmax(220px,1fr)_auto_auto_auto_auto]
     "
           >
             <div className="min-w-0">
@@ -1077,6 +1091,28 @@ export default function CollectionUpdate() {
                 </div>
               )}
             </div>
+
+            {!isdepartmentisAccountant && verifiedLead && (
+              <div className="flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2">
+                <input
+                  type="date"
+                  value={approvedFromDate}
+                  max={approvedToDate || undefined}
+                  onChange={(event) => setApprovedFromDate(event.target.value)}
+                  aria-label="Approved from date"
+                  className="h-7 w-[118px] rounded border border-emerald-200 bg-white px-1.5 text-[11px] text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+                <span className="text-xs font-semibold text-emerald-700">to</span>
+                <input
+                  type="date"
+                  value={approvedToDate}
+                  min={approvedFromDate || undefined}
+                  onChange={(event) => setApprovedToDate(event.target.value)}
+                  aria-label="Approved to date"
+                  className="h-7 w-[118px] rounded border border-emerald-200 bg-white px-1.5 text-[11px] text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </div>
+            )}
 
             {isdepartmentisAccountant && !verifiedLead && (
               <label

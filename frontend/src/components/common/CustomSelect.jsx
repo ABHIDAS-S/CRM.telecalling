@@ -232,7 +232,7 @@ console.log(className)
       </button>
 
       {open && (
-        <div className="absolute z-50 mt-2 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+        <div className="absolute z-[70] mt-2 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
           <div className="max-h-56 overflow-y-auto p-1">
             {options.map((option, index) => {
               const optionValue = getOptionValue(option)

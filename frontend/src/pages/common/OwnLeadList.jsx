@@ -25,7 +25,8 @@ import {
   ChevronDown,
   BellRing,
   Search,
-  X
+  X,
+  SlidersHorizontal
 } from "lucide-react"
 
 import AdminHeader from "../../header/AdminHeader"
@@ -34,6 +35,25 @@ import { StaticSidebar } from "../../components/primaryUser/StaticSidebar"
 import { getLocalStorageItem } from "../../helper/localstorage"
 import { useQuery } from "@tanstack/react-query"
 import { useSelector } from "react-redux"
+
+function CustomerNameTooltip({ value }) {
+  const customerName = String(value || "-")
+
+  return (
+    <span className="group relative block min-w-0">
+      <span className="block truncate font-medium text-slate-800">
+        {customerName}
+      </span>
+      <span
+        role="tooltip"
+        className="pointer-events-none invisible absolute left-0 top-[calc(100%+7px)] z-50 w-max max-w-[320px] translate-y-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium normal-case tracking-normal text-white opacity-0 shadow-xl transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100"
+      >
+        {customerName}
+      </span>
+    </span>
+  )
+}
+
 export default function OwnLeadList() {
   const location = useLocation()
   const reduxSelectedBranch = useSelector(
@@ -42,8 +62,6 @@ export default function OwnLeadList() {
   const [selectedCategory, setselectedCategory] = useState(null)
   const [selectedUserName, setselecteduserName] = useState(null)
   const [tableData, setTableData] = useState([])
-  const [dates, setDates] = useState({ startDate: "", endDate: "" })
-  console.log(dates)
   const [targetData, settargetData] = useState([])
   console.log(targetData)
   const [periodMode, setperiodMode] = useState("all")
@@ -73,7 +91,16 @@ export default function OwnLeadList() {
   const [leadSearch, setLeadSearch] = useState("")
   const [selectedProductFilter, setSelectedProductFilter] = useState("")
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("")
-  const [leadStatusFilter, setLeadStatusFilter] = useState("all")
+  const [leadStatusFilter, setLeadStatusFilter] = useState("live")
+  const [dates, setDates] = useState(() => {
+    const today = new Date()
+    return { startDate: today, endDate: today }
+  })
+  const [selectedLeadByFilter, setSelectedLeadByFilter] = useState("")
+  const [selectedClosedByFilter, setSelectedClosedByFilter] = useState("")
+  const [selectedTaskFilter, setSelectedTaskFilter] = useState("")
+  const [selectedTaskStatusFilter, setSelectedTaskStatusFilter] = useState("")
+  const [isAdvancedFiltersOpen, setIsAdvancedFiltersOpen] = useState(false)
 
   const nav = [
     { label: "Lead", path: "" },
@@ -104,7 +131,11 @@ export default function OwnLeadList() {
     ownLead,
     selectedProductFilter,
     selectedCategoryFilter,
-    leadStatusFilter
+    leadStatusFilter,
+    selectedLeadByFilter,
+    selectedClosedByFilter,
+    selectedTaskFilter,
+    selectedTaskStatusFilter
   }) => {
     const [productModel = "", productId = ""] = selectedProductFilter.split(":")
 
@@ -113,8 +144,8 @@ export default function OwnLeadList() {
         "ownedlead",
         loggedUser?._id,
         selecteduserBranch,
-        dates?.startDate,
-        dates?.endDate,
+        leadStatusFilter === "live" ? "" : dates?.startDate,
+        leadStatusFilter === "live" ? "" : dates?.endDate,
         ownLead,
         location?.state?.role,
         location?.state?.newLeadOnly,
@@ -122,7 +153,11 @@ export default function OwnLeadList() {
         productId,
         productModel,
         selectedCategoryFilter,
-        leadStatusFilter
+        leadStatusFilter,
+        selectedLeadByFilter,
+        selectedClosedByFilter,
+        selectedTaskFilter,
+        selectedTaskStatusFilter
       ],
       queryFn: async () => {
         const res = await api.get(`/lead/ownregisteredLead`, {
@@ -133,14 +168,22 @@ export default function OwnLeadList() {
               : loggedUser.role,
             selectedBranch: selecteduserBranch,
             ownlead: location?.state?.role ? false : ownLead,
-            startDate: dates.startDate,
-            endDate: dates.endDate,
+            ...(leadStatusFilter === "live"
+              ? {}
+              : {
+                  startDate: dates.startDate,
+                  endDate: dates.endDate
+                }),
             newLeadOnly: location?.state?.newLeadOnly === true,
             salesFunnelStage: location?.state?.salesFunnelStage || "",
             productId,
             productModel,
             categoryId: selectedCategoryFilter,
-            status: leadStatusFilter
+            status: leadStatusFilter,
+            leadBy: selectedLeadByFilter,
+            closedBy: selectedClosedByFilter,
+            taskId: selectedTaskFilter,
+            taskStatus: selectedTaskStatusFilter
           }
         })
         console.log(res.data.data)
@@ -149,8 +192,7 @@ export default function OwnLeadList() {
       enabled:
         !!loggedUser &&
         !!selecteduserBranch &&
-        !!dates?.startDate &&
-        !!dates?.endDate,
+        (leadStatusFilter === "live" || (!!dates?.startDate && !!dates?.endDate)),
       staleTime: 1000 * 60 * 5
     })
   }
@@ -162,12 +204,18 @@ export default function OwnLeadList() {
     ownLead,
     selectedProductFilter,
     selectedCategoryFilter,
-    leadStatusFilter
+    leadStatusFilter,
+    selectedLeadByFilter,
+    selectedClosedByFilter,
+    selectedTaskFilter,
+    selectedTaskStatusFilter
   })
   const { data: branchProduct = [] } = UseFetch(
     selecteduserBranch &&
       `/product/getallbranchProduct?branch=${selecteduserBranch}`
   )
+  const { data: userDirectory } = UseFetch("/auth/getallUsers?isVerified=true")
+  const { data: taskDirectory } = UseFetch("/lead/getallTask")
   const productFilterOptions = useMemo(() => {
     const uniqueProducts = new Map()
 
@@ -205,27 +253,27 @@ export default function OwnLeadList() {
       .map(([value, label]) => ({ value, label }))
       .sort((left, right) => left.label.localeCompare(right.label))
   }, [branchProduct, selecteduserBranch])
-  useEffect(() => {
-    const now = new Date()
-
-    const formatDate = (date) => {
-      const year = date.getFullYear()
-      const month = String(date.getMonth() + 1).padStart(2, "0")
-      const day = String(date.getDate()).padStart(2, "0")
-      return `${year}-${month}-${day}`
-    }
-
-    const today = formatDate(now)
-    if (location?.state?.dates) {
-      console.log("hhh")
-      setDates({
-        startDate: location?.state?.dates?.startDate,
-        endDate: location?.state?.dates?.endDate
-      })
-    } else {
-      setDates({ startDate: now, endDate: now })
-    }
-  }, [])
+  const userFilterOptions = useMemo(() => {
+    const users = userDirectory?.allusers || userDirectory?.data?.allusers || []
+    return users
+      .filter((user) => user?._id && user?.name)
+      .map((user) => ({ value: user._id, label: user.name }))
+      .sort((left, right) => left.label.localeCompare(right.label))
+  }, [userDirectory])
+  const taskFilterOptions = useMemo(() => {
+    const tasks = Array.isArray(taskDirectory)
+      ? taskDirectory
+      : taskDirectory?.data || []
+    return tasks
+      .filter(
+        (task) =>
+          task?._id &&
+          task?.taskName &&
+          task.taskName.trim().toLowerCase() !== "followup"
+      )
+      .map((task) => ({ value: task._id, label: task.taskName }))
+      .sort((left, right) => left.label.localeCompare(right.label))
+  }, [taskDirectory])
   useEffect(() => {
     if (selectedCategory) {
       console.log("jj")
@@ -278,7 +326,6 @@ export default function OwnLeadList() {
       }
     }
   }, [targetData])
-  console.log(dates)
   console.log(selecteduserBranch)
   useEffect(() => {
     setLoggedUser(getLocalStorageItem("user"))
@@ -492,8 +539,10 @@ console.log(item?.mobile)
             )}
           </td>
 
-          <td className="px-3 py-2 border border-gray-200 whitespace-nowrap uppercase text-xs">
-            {item.customerName?.customerName || item.customerName}
+          <td className="w-[260px] min-w-[260px] max-w-[260px] px-3 py-2 border border-gray-200 uppercase text-xs">
+            <CustomerNameTooltip
+              value={item.customerName?.customerName || item.customerName}
+            />
           </td>
 
           <td className="px-3 py-2 border border-gray-200 text-xs">
@@ -543,7 +592,7 @@ console.log(item?.mobile)
                       loggedUser?.role === "Admin"
                         ? "/admin/transaction/lead/ownedLeadlist"
                         : "/staff/transaction/lead/ownedLeadlist",
-                    state: { dates, ownLead, selecteduserBranch }
+                    state: { ownLead, selecteduserBranch }
                   },
                   { label: "New Lead", path: "" }
                 ]
@@ -737,7 +786,7 @@ console.log(item?.leadBy?._id)
       <thead className="bg-blue-600 text-white text-xs sticky top-0 z-10">
         <tr>
           <th className="border border-blue-500 w-5" />
-          <th className="border border-blue-500 px-3 py-2 text-left">Name</th>
+          <th className="w-[260px] min-w-[260px] max-w-[260px] border border-blue-500 px-3 py-2 text-left">Name</th>
           <th className="border border-blue-500 px-3 py-2 text-left">Mobile</th>
           <th className="border border-blue-500 px-3 py-2 text-left">
             Last Remark
@@ -855,88 +904,183 @@ console.log(item?.leadBy?._id)
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <Breadcrumb items={Breadcrumblist} />
-            <div className="m-2 shrink-0 rounded-lg border border-slate-200 bg-white/70 px-3 py-2 shadow-sm md:m-3">
-              <div>
-                <div className="grid w-full grid-cols-1 items-center gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(10rem,1.1fr)_repeat(3,minmax(8rem,0.9fr))_minmax(16rem,1.3fr)_auto]">
-                  <div className="relative w-full">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="search"
-                      value={leadSearch}
-                      onChange={(event) => setLeadSearch(event.target.value)}
-                      placeholder="Search customer or product"
-                      className="h-8 w-full rounded-md border border-slate-200 bg-white py-1 pl-8 pr-8 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                    />
-                    {leadSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setLeadSearch("")}
-                        aria-label="Clear lead search"
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+            <div className="relative z-40 m-2 shrink-0 rounded-lg border border-slate-200 bg-white/70 px-3 py-2 shadow-sm md:m-3">
+              <div className="relative z-50">
+                <div className="grid w-full grid-cols-1 items-center gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(15rem,1.5fr)_repeat(4,minmax(8rem,1fr))_auto]">
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Search</span>
+                    <div className="relative w-full">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="search"
+                        value={leadSearch}
+                        onChange={(event) => setLeadSearch(event.target.value)}
+                        placeholder="Customer or product"
+                        className="h-8 w-full rounded-md border border-slate-200 bg-white py-1 pl-8 pr-8 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                      />
+                      {leadSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setLeadSearch("")}
+                          aria-label="Clear lead search"
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <CustomSelect
-                    value={selectedProductFilter}
-                    onChange={setSelectedProductFilter}
-                    placeholder="All products"
-                    className="w-full"
-                    options={[
-                      { value: "", label: "All products" },
-                      ...productFilterOptions.map((product) => ({
-                        value: `${product.productModel}:${product.productId}`,
-                        label: product.label
-                      }))
-                    ]}
-                  />
-                  <CustomSelect
-                    value={selectedCategoryFilter}
-                    onChange={setSelectedCategoryFilter}
-                    placeholder="All categories"
-                    className="w-full"
-                    options={[
-                      { value: "", label: "All categories" },
-                      ...categoryFilterOptions
-                    ]}
-                  />
-                  <CustomSelect
-                    value={leadStatusFilter}
-                    onChange={setLeadStatusFilter}
-                    className="w-full"
-                    options={[
-                      { value: "all", label: "All leads" },
-                      { value: "other", label: "Other leads" },
-                      { value: "lost", label: "Lost leads" },
-                      { value: "completed", label: "Completed leads" }
-                    ]}
-                  />
-                  {dates.startDate && (
-                    <div className="w-full sm:col-span-2 lg:col-span-1">
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Product</span>
+                    <CustomSelect
+                      value={selectedProductFilter}
+                      onChange={setSelectedProductFilter}
+                      placeholder="All products"
+                      className="w-full"
+                      options={[
+                        { value: "", label: "All products" },
+                        ...productFilterOptions.map((product) => ({
+                          value: `${product.productModel}:${product.productId}`,
+                          label: product.label
+                        }))
+                      ]}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Category</span>
+                    <CustomSelect
+                      value={selectedCategoryFilter}
+                      onChange={setSelectedCategoryFilter}
+                      placeholder="All categories"
+                      className="w-full"
+                      options={[
+                        { value: "", label: "All categories" },
+                        ...categoryFilterOptions
+                      ]}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Lead status</span>
+                    <CustomSelect
+                      value={leadStatusFilter}
+                      onChange={(value) => {
+                        setLeadStatusFilter(value)
+                        if (value !== "completed") setSelectedClosedByFilter("")
+                      }}
+                      className="w-full"
+                      options={[
+                        { value: "all", label: "All leads" },
+                        { value: "live", label: "Live leads" },
+                        { value: "lost", label: "Lost leads" },
+                        { value: "completed", label: "Completed leads" }
+                      ]}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">More filters</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsAdvancedFiltersOpen((open) => !open)}
+                      aria-expanded={isAdvancedFiltersOpen}
+                      className={`inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition ${
+                        isAdvancedFiltersOpen
+                          ? "border-blue-300 bg-blue-50 text-blue-700"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      Filters
+                      <ChevronDown className={`h-3.5 w-3.5 transition ${isAdvancedFiltersOpen ? "rotate-180" : ""}`} />
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Action</span>
+                    <button
+                      onClick={() =>
+                        loggedUser?.role === "Admin"
+                          ? navigate("/admin/transaction/lead")
+                          : navigate("/staff/transaction/lead")
+                      }
+                      className="inline-flex h-8 w-full items-center justify-center rounded-md bg-slate-900 px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-700"
+                    >
+                      New Lead
+                    </button>
+                  </div>
+                </div>
+
+                {isAdvancedFiltersOpen && <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-[60] rounded-lg border border-slate-200 bg-white px-2.5 py-2 shadow-xl shadow-slate-900/15">
+                  <div className="mb-1.5 flex items-center gap-2">
+                    <span className="h-4 w-1 rounded-full bg-blue-500" />
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Refine results</span>
+                  </div>
+                  <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Lead by</span>
+                    <CustomSelect
+                      value={selectedLeadByFilter}
+                      onChange={setSelectedLeadByFilter}
+                      placeholder="All lead by"
+                      className="w-full"
+                      options={[{ value: "", label: "All lead by" }, ...userFilterOptions]}
+                    />
+                  </label>
+                  {leadStatusFilter !== "live" && (
+                    <div className="w-full space-y-1 sm:col-span-2 lg:col-span-1">
+                      <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Date range</span>
                       <MyDatePicker
                         setDates={setDates}
                         dates={dates}
                         compact
                         fullWidth
                         inlineOnMobile
-                        hideLabels
+                        hideLabels={false}
                         paymentHistoryStyle
                       />
                     </div>
                   )}
-
-                  <button
-                    onClick={() =>
-                      loggedUser?.role === "Admin"
-                        ? navigate("/admin/transaction/lead")
-                        : navigate("/staff/transaction/lead")
-                    }
-                    className="inline-flex h-8 w-full items-center justify-center rounded-md bg-slate-900 px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-700 sm:col-span-2 sm:justify-self-end sm:w-auto lg:col-span-1"
-                  >
-                    New Lead
-                  </button>
-                </div>
+                  <label className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Task</span>
+                    <CustomSelect
+                      value={selectedTaskFilter}
+                      onChange={(value) => {
+                        setSelectedTaskFilter(value)
+                        if (!value) setSelectedTaskStatusFilter("")
+                      }}
+                      placeholder="All tasks"
+                      className="w-full"
+                      options={[{ value: "", label: "All tasks" }, ...taskFilterOptions]}
+                    />
+                  </label>
+                  {selectedTaskFilter && (
+                    <label className="space-y-1">
+                      <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Task status</span>
+                      <CustomSelect
+                        value={selectedTaskStatusFilter}
+                        onChange={setSelectedTaskStatusFilter}
+                        placeholder="All task statuses"
+                        className="w-full"
+                        options={[
+                          { value: "", label: "All task statuses" },
+                          { value: "pending", label: "Pending" },
+                          { value: "completed", label: "Completed" }
+                        ]}
+                      />
+                    </label>
+                  )}
+                  {leadStatusFilter === "completed" && (
+                    <label className="space-y-1">
+                      <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Closed by</span>
+                      <CustomSelect
+                        value={selectedClosedByFilter}
+                        onChange={setSelectedClosedByFilter}
+                        placeholder="All closed by"
+                        className="w-full"
+                        options={[{ value: "", label: "All closed by" }, ...userFilterOptions]}
+                      />
+                    </label>
+                  )}
+                  </div>
+                </div>}
               </div>
             </div>
 

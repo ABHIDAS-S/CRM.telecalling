@@ -259,8 +259,8 @@ function LicenseDropdown({
 }) {
   console.log(item)
   const itemType = String(item?.productorservicetype || "").toLowerCase()
-  const isMulti = itemType === "additionalservice"
-  const isEnhancedService = itemType === "enhancedservice"
+  const isMulti =
+    itemType === "additionalservice" || itemType === "enhancedservice"
 
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
@@ -398,10 +398,7 @@ function LicenseDropdown({
     }
 
     updateRow({
-      licenseNumber: lic?.licenseNumber || "",
-      ...(isEnhancedService
-        ? { licenseNumbers: [], taggeddata: [] }
-        : {})
+      licenseNumber: lic?.licenseNumber || ""
     })
 
     setSearch(String(lic?.licenseNumber ?? ""))
@@ -4379,6 +4376,21 @@ console.log(licenses)
           return `Additional service ${row?.productName || row?.productorServiceName} must have a license number or tagged license`
         }
       }
+
+      if (type === "enhancedservice") {
+        const hasTaggedLicense = [
+          ...(Array.isArray(row?.licenseNumbers) ? row.licenseNumbers : []),
+          ...(Array.isArray(row?.taggeddata) ? row.taggeddata : []),
+          { licenseNumber: row?.licenseNumber ?? row?.licensenumber }
+        ].some((tag) =>
+          String(tag?.licensenumber || tag?.licenseNumber || "").trim()
+        )
+
+        if (!hasTaggedLicense) {
+          return `Tagged license number is required for ${row?.productName || row?.productorServiceName}`
+        }
+      }
+
     }
 
     const primaryProducts = selectedleadlist.filter(
