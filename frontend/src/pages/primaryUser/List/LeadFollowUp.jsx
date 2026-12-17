@@ -242,11 +242,9 @@ const LeadFollowUp = () => {
       String(item?.productorservicetype || "").toLowerCase()
     )
   )
-  const isPartnerCustomer = Boolean(
-    selectedData?.customerName?.isPartner ||
-      selectedData?.customerName?.partner ||
-      selectedData?.partnerSelection
-  )
+  // Only an explicit `isPartner: true` exempts a customer from license
+  // tagging. Older records without this new field remain normal customers.
+  const isPartnerCustomer = selectedData?.customerName?.isPartner === true
 console.log(selectedData)
   const eligibleLicenses = Array.from(
     new Set(

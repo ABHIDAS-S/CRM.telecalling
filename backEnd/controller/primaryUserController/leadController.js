@@ -11154,11 +11154,12 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
       )
     );
     const customer = await Customer.findById(existingLead.customerName)
-      .select("isPartner partner selected")
+      .select("isPartner selected")
       .lean();
-    const isPartnerCustomer = Boolean(
-      customer?.isPartner || customer?.partner || existingLead.partnerSelection
-    );
+    // Only explicitly marked partners bypass the tagging requirement. This
+    // keeps older customers with a missing/null `isPartner` field in the
+    // normal license-tagging flow.
+    const isPartnerCustomer = customer?.isPartner === true;
     const taggedLicenseNumber = String(
       formData.taggedLicenseNumber || ""
     ).trim();
