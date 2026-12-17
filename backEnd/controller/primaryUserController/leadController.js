@@ -11149,7 +11149,7 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
 
     const successfulFollowup = formData.followupType === "closed";
     const requiresTaggedLicense = (existingLead.leadFor || []).some((item) =>
-      ["additionalservice", "enhancedproduct"].includes(
+      ["additionalservice", "enhancedservice", "enhancedproduct"].includes(
         String(item?.productorservicetype || "").toLowerCase()
       )
     );

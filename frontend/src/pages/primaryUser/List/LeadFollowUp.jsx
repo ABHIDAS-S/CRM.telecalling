@@ -46,6 +46,26 @@ import { toast } from "react-toastify"
 import UseFetch from "../../../hooks/useFetch"
 import React from "react"
 
+const to24HourTime = (hour, minute, period) => {
+  if (!hour) return ""
+  const normalizedHour = (Number(hour) % 12) + (period === "PM" ? 12 : 0)
+  return `${String(normalizedHour).padStart(2, "0")}:${minute || "00"}`
+}
+
+const to12HourTimeParts = (value) => {
+  const [rawHour, rawMinute = "00"] = String(value || "").split(":")
+  const hour = Number(rawHour)
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
+    return { hour: "", minute: "00", period: "AM" }
+  }
+
+  return {
+    hour: String(hour % 12 || 12).padStart(2, "0"),
+    minute: String(rawMinute).padStart(2, "0"),
+    period: hour >= 12 ? "PM" : "AM"
+  }
+}
+
 const LeadFollowUp = () => {
   const location = useLocation()
   const navigate = useNavigate()
@@ -170,6 +190,7 @@ const LeadFollowUp = () => {
   const [showModal, setShowModal] = useState(false)
   const [taggedLicenseNumber, setTaggedLicenseNumber] = useState("")
   const [showAddPrimaryProduct, setShowAddPrimaryProduct] = useState(false)
+  const [addProductType, setAddProductType] = useState("Primaryproduct")
   const [addingPrimaryProduct, setAddingPrimaryProduct] = useState(false)
   const [primaryProductLicenseValidation, setPrimaryProductLicenseValidation] = useState({
     checking: false,
@@ -183,7 +204,10 @@ const LeadFollowUp = () => {
     softwareTrade: "",
     applicationDate: new Date().toISOString().split("T")[0],
     productAmount: "",
-    status: "Running"
+    status: "Running",
+    taggedLicense: "",
+    nextDue: "",
+    nextDueAmount: ""
   })
   const [rndAllocation, setRndAllocation] = useState({
     projectManager: "",
@@ -213,11 +237,10 @@ const LeadFollowUp = () => {
     Remarks: ""
   })
   const selectedLeadProduct = selectedData?.leadFor?.[0] || {}
-  const selectedProductType = String(
-    selectedLeadProduct?.productorservicetype || ""
-  ).toLowerCase()
-  const requiresTaggedLicense = ["additionalservice", "enhancedproduct"].includes(
-    selectedProductType
+  const requiresTaggedLicense = (selectedData?.leadFor || []).some((item) =>
+    ["additionalservice", "enhancedservice", "enhancedproduct"].includes(
+      String(item?.productorservicetype || "").toLowerCase()
+    )
   )
   const isPartnerCustomer = Boolean(
     selectedData?.customerName?.isPartner ||
@@ -266,6 +289,20 @@ console.log(selectedData)
       String(product?.productorservicetype || "").toLowerCase() ===
       "primaryproduct" && product?.status !== "Inactive"
   )
+  const additionalProductOptions = branchProducts.filter(
+    (product) =>
+      String(product?.productorservicetype || "").toLowerCase() ===
+      "additionalservice" && product?.status !== "Inactive"
+  )
+  const customerProductRows = Array.isArray(selectedData?.customerName?.selected)
+    ? selectedData.customerName.selected
+    : []
+  const customerPrimaryProducts = customerProductRows.filter(
+    (item) => String(item?.productorservicetype || "").toLowerCase() === "primaryproduct"
+  )
+  const customerAdditionalServices = customerProductRows.filter(
+    (item) => String(item?.productorservicetype || "").toLowerCase() === "additionalservice"
+  )
   const softwareTrades = [
     "Agriculture",
     "Business Services",
@@ -282,7 +319,7 @@ console.log(selectedData)
   useEffect(() => {
     const licenseNumber = String(primaryProductForm.licenseNumber || "").trim()
 
-    if (!showAddPrimaryProduct || !licenseNumber) {
+    if (!showAddPrimaryProduct || addProductType !== "Primaryproduct" || !licenseNumber) {
       setPrimaryProductLicenseValidation({ checking: false, duplicate: false, message: "" })
       return undefined
     }
@@ -331,7 +368,8 @@ console.log(selectedData)
   }, [
     primaryProductForm.licenseNumber,
     selectedData?.customerName?.selected,
-    showAddPrimaryProduct
+    showAddPrimaryProduct,
+    addProductType
   ])
   const selectedProductDetails =
     (selectedLeadProduct?.productorServiceId &&
@@ -2788,6 +2826,13 @@ console.log(selectedData)
     console.log(Item)
 
     setshowFollowupModal(true)
+    setErrors({})
+    setDemoError({
+      selectStaff: "",
+      allocationDate: "",
+      allocationTyperror: "",
+      demoDescription: ""
+    })
     setTaggedLicenseNumber("")
     setShowAddPrimaryProduct(false)
     setPrimaryProductForm({
@@ -2797,7 +2842,10 @@ console.log(selectedData)
       softwareTrade: "",
       applicationDate: new Date().toISOString().split("T")[0],
       productAmount: "",
-      status: "Running"
+      status: "Running",
+      taggedLicense: "",
+      nextDue: "",
+      nextDueAmount: ""
     })
     setRndAllocation({
       projectManager: "",
@@ -2881,6 +2929,13 @@ console.log("hhh")
     setcollectionUpdateModal(false)
     setisdemofollowedNotClosed(false)
     setcollectionupdateData({})
+    setErrors({})
+    setDemoError({
+      selectStaff: "",
+      allocationDate: "",
+      allocationTyperror: "",
+      demoDescription: ""
+    })
     setTaggedLicenseNumber("")
     setShowAddPrimaryProduct(false)
     setRndAllocation({
@@ -2891,15 +2946,50 @@ console.log("hhh")
     })
   }
 
+  const selectAddProductType = (type) => {
+    setAddProductType(type)
+    setPrimaryProductLicenseValidation({ checking: false, duplicate: false, message: "" })
+    setPrimaryProductForm({
+      productId: "",
+      shortName: "",
+      licenseNumber: "",
+      softwareTrade: "",
+      applicationDate: new Date().toISOString().split("T")[0],
+      productAmount: "",
+      status: "Running",
+      taggedLicense: "",
+      nextDue: "",
+      nextDueAmount: ""
+    })
+  }
+
   const handleAddPrimaryProduct = async () => {
     const customer = selectedData?.customerName
-    const selectedProduct = primaryProductOptions.find(
+    const productOptions =
+      addProductType === "Primaryproduct"
+        ? primaryProductOptions
+        : additionalProductOptions
+    const selectedProduct = productOptions.find(
       (product) => String(product?._id) === String(primaryProductForm.productId)
     )
     const licenseNumber = String(primaryProductForm.licenseNumber || "").trim()
+    const taggedLicense = String(primaryProductForm.taggedLicense || "").trim()
+    const nextDue = String(primaryProductForm.nextDue || "").trim()
+    const nextDueAmount = Number(primaryProductForm.nextDueAmount || 0)
 
-    if (!customer?._id || !selectedProduct || !licenseNumber) {
-      toast.error("Product and license number are required")
+    if (!customer?._id || !selectedProduct) {
+      toast.error("Select a product or service")
+      return
+    }
+    if (addProductType === "Primaryproduct" && !licenseNumber) {
+      toast.error("License number is required for the primary product")
+      return
+    }
+    if (
+      addProductType === "Additionalservice" &&
+      (!taggedLicense || !nextDue || !(nextDueAmount > 0))
+    ) {
+      toast.error("Tagged license, next due date, and next due amount are required")
       return
     }
 
@@ -2915,7 +3005,7 @@ console.log("hhh")
     }
 
     const currentRows = Array.isArray(customer.selected) ? customer.selected : []
-    if (
+    if (addProductType === "Primaryproduct" &&
       currentRows.some(
         (item) => String(item?.licensenumber || "") === licenseNumber
       )
@@ -2924,7 +3014,8 @@ console.log("hhh")
       return
     }
 
-    const newPrimaryProduct = {
+    const isPrimaryProduct = addProductType === "Primaryproduct"
+    const newCustomerProduct = {
       company_id: branchDetails.company_id,
       companyName: branchDetails.companyName || "",
       branch_id: branchDetails.branch_id,
@@ -2932,15 +3023,25 @@ console.log("hhh")
       product_id: selectedProduct._id,
       productName: selectedProduct.productName || selectedProduct.shortName || "",
       shortName: primaryProductForm.shortName || selectedProduct.shortName || "",
-      licensenumber: Number(licenseNumber),
-      softwareTrade: primaryProductForm.softwareTrade,
-      applicationDate: primaryProductForm.applicationDate,
+      licensenumber: isPrimaryProduct ? Number(licenseNumber) : null,
+      softwareTrade: isPrimaryProduct ? primaryProductForm.softwareTrade : "",
+      applicationDate: isPrimaryProduct ? primaryProductForm.applicationDate : "",
       customerAddDate: new Date(),
       productAmount: Number(primaryProductForm.productAmount || 0),
-      productorservicetype: "Primaryproduct",
+      productorservicetype: addProductType,
       isActive: primaryProductForm.status,
-      taggeddata: [],
-      taggedLicenses: []
+      taggeddata: isPrimaryProduct
+        ? []
+        : [{
+            licensenumber: Number(taggedLicense),
+            nextDue,
+            productAmount: nextDueAmount,
+            taxexclusiveAmount: nextDueAmount,
+            nextDueAmount,
+            totalnextDueAmount: nextDueAmount,
+            taxinclusiveamount: nextDueAmount
+          }],
+      taggedLicenses: isPrimaryProduct ? [] : [taggedLicense]
     }
 
     try {
@@ -2959,16 +3060,16 @@ console.log("hhh")
       )
       await api.post(`/customer/customerEdit?customerid=${customer._id}`, {
         customerData,
-        tableData: [...currentRows, newPrimaryProduct]
+        tableData: [...currentRows, newCustomerProduct]
       })
 
       setselectedData((previous) => ({
         ...previous,
-        customerName: { ...customer, selected: [...currentRows, newPrimaryProduct] }
+        customerName: { ...customer, selected: [...currentRows, newCustomerProduct] }
       }))
-      setTaggedLicenseNumber(licenseNumber)
+      if (isPrimaryProduct) setTaggedLicenseNumber(licenseNumber)
       setShowAddPrimaryProduct(false)
-      toast.success("Primary product added successfully")
+      toast.success(`${isPrimaryProduct ? "Primary product" : "Additional service"} added successfully`)
       await fetchUpdatedLeadData(selectedDocId)
     } catch (error) {
       toast.error(error?.response?.data?.message || "Unable to add primary product")
@@ -3763,7 +3864,7 @@ console.log("hhh")
                                     .replace(/\//g, "-")
                                 : ""
                           }
-                          className="w-full px-4 py-2.5 bg-white/70 border border-gray-200 rounded-xl text-gray-700 font-medium cursor-not-allowed focus:outline-none"
+                          className="h-9 w-full rounded-xl border border-gray-200 bg-white/70 px-3 text-sm font-medium text-gray-700 cursor-not-allowed focus:outline-none"
                         />
                         <div className="absolute inset-y-0 right-0 flex items-center pr-4 pointer-events-none">
                           <div className="w-2 h-2 bg-blue-400 rounded-full"></div>
@@ -3830,7 +3931,7 @@ console.log("hhh")
                                 onClick={() =>
                                   setIsdropdownOpen((isOpen) => !isOpen)
                                 }
-                                className="flex w-full items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-left text-gray-700 transition-all focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-not-allowed disabled:bg-gray-100"
+                                className="flex h-9 w-full items-center justify-between rounded-xl border border-gray-200 bg-white px-3 text-left text-gray-700 transition-all focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-not-allowed disabled:bg-gray-100"
                                 aria-haspopup="listbox"
                                 aria-expanded={isdropdownOpen}
                               >
@@ -3890,28 +3991,29 @@ console.log("hhh")
                         </label>
                         {eligibleLicenses.length > 0 ? (
                           <div className="flex flex-wrap gap-2">
-                            <select
-                              value={taggedLicenseNumber}
-                              onChange={(event) => {
-                                setTaggedLicenseNumber(event.target.value)
-                                setErrors((previous) => ({
-                                  ...previous,
-                                  taggedLicenseNumber: ""
-                                }))
-                              }}
-                              className="min-w-0 flex-1 rounded-xl border border-amber-200 bg-white px-4 py-2.5 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                            >
-                              <option value="">Select license number</option>
-                              {eligibleLicenses.map((license) => (
-                                <option key={license} value={license}>
-                                  {license}
-                                </option>
-                              ))}
-                            </select>
+                            <div className="min-w-0 flex-1">
+                              <SearchableSelect
+                                value={taggedLicenseNumber}
+                                onChange={(license) => {
+                                  setTaggedLicenseNumber(license)
+                                  setErrors((previous) => ({
+                                    ...previous,
+                                    taggedLicenseNumber: ""
+                                  }))
+                                }}
+                                options={eligibleLicenses.map((license) => ({ value: license, label: license }))}
+                                placeholder="Select license number"
+                                error={errors.taggedLicenseNumber}
+                                compact
+                              />
+                            </div>
                             <button
                               type="button"
-                              onClick={() => setShowAddPrimaryProduct(true)}
-                              className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                              onClick={() => {
+                                selectAddProductType("Primaryproduct")
+                                setShowAddPrimaryProduct(true)
+                              }}
+                              className="h-9 rounded-lg border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100"
                             >
                               + Add Primary Product
                             </button>
@@ -3923,7 +4025,10 @@ console.log("hhh")
                             </p>
                             <button
                               type="button"
-                              onClick={() => setShowAddPrimaryProduct(true)}
+                              onClick={() => {
+                                selectAddProductType("Primaryproduct")
+                                setShowAddPrimaryProduct(true)
+                              }}
                               className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
                             >
                               + Add Primary Product
@@ -3953,19 +4058,17 @@ console.log("hhh")
                         <div className="grid gap-4 sm:grid-cols-2">
                           <div>
                             <label className="mb-1.5 block text-xs font-semibold text-gray-700">Project Manager</label>
-                            <select
+                            <SearchableSelect
                               value={rndAllocation.projectManager}
-                              onChange={(event) => {
-                                setRndAllocation((previous) => ({ ...previous, projectManager: event.target.value }))
+                              onChange={(projectManager) => {
+                                setRndAllocation((previous) => ({ ...previous, projectManager }))
                                 setErrors((previous) => ({ ...previous, projectManager: "" }))
                               }}
-                              className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm text-gray-700"
-                            >
-                              <option value="">Select R&amp;D staff</option>
-                              {projectManagerOptions.map((staff) => (
-                                <option key={staff.value} value={staff.value}>{staff.label}</option>
-                              ))}
-                            </select>
+                              options={projectManagerOptions}
+                              placeholder="Select project manager"
+                              error={errors.projectManager}
+                              compact
+                            />
                             {errors.projectManager && <p className="mt-1 text-xs text-red-600">{errors.projectManager}</p>}
                           </div>
                           <div>
@@ -3977,7 +4080,7 @@ console.log("hhh")
                                 setErrors((previous) => ({ ...previous, subject: "" }))
                               }}
                               placeholder="Enter task title"
-                              className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm text-gray-700"
+                              className="h-9 w-full rounded-xl border border-blue-200 bg-white px-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400"
                             />
                             {errors.subject && <p className="mt-1 text-xs text-red-600">{errors.subject}</p>}
                           </div>
@@ -3991,21 +4094,63 @@ console.log("hhh")
                                 setRndAllocation((previous) => ({ ...previous, completionDate: event.target.value }))
                                 setErrors((previous) => ({ ...previous, completionDate: "" }))
                               }}
-                              className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm text-gray-700"
+                              className="h-9 w-full rounded-xl border border-blue-200 bg-white px-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400"
                             />
                             {errors.completionDate && <p className="mt-1 text-xs text-red-600">{errors.completionDate}</p>}
                           </div>
                           <div>
                             <label className="mb-1.5 block text-xs font-semibold text-gray-700">Completion Time</label>
-                            <input
-                              type="time"
-                              value={rndAllocation.completionTime}
-                              onChange={(event) => {
-                                setRndAllocation((previous) => ({ ...previous, completionTime: event.target.value }))
+                            {(() => {
+                              const time = to12HourTimeParts(rndAllocation.completionTime)
+                              const updateTime = (nextTime) => {
+                                setRndAllocation((previous) => ({
+                                  ...previous,
+                                  completionTime: to24HourTime(
+                                    nextTime.hour,
+                                    nextTime.minute,
+                                    nextTime.period
+                                  )
+                                }))
                                 setErrors((previous) => ({ ...previous, completionTime: "" }))
-                              }}
-                              className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm text-gray-700"
-                            />
+                              }
+
+                              return (
+                                <div className="flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-2 focus-within:ring-2 focus-within:ring-blue-400">
+                                  <select
+                                    value={time.hour}
+                                    onChange={(event) => updateTime({ ...time, hour: event.target.value })}
+                                    className="h-7 min-w-0 flex-1 bg-transparent px-1 text-center text-sm text-gray-700 outline-none"
+                                    aria-label="Completion hour"
+                                  >
+                                    <option value="">HH</option>
+                                    {Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0")).map((hour) => (
+                                      <option key={hour} value={hour}>{hour}</option>
+                                    ))}
+                                  </select>
+                                  <span className="text-sm font-semibold text-slate-300">:</span>
+                                  <select
+                                    value={time.minute}
+                                    onChange={(event) => updateTime({ ...time, minute: event.target.value })}
+                                    className="h-7 min-w-0 flex-1 bg-transparent px-1 text-center text-sm text-gray-700 outline-none"
+                                    aria-label="Completion minute"
+                                  >
+                                    {Array.from({ length: 60 }, (_, index) => String(index).padStart(2, "0")).map((minute) => (
+                                      <option key={minute} value={minute}>{minute}</option>
+                                    ))}
+                                  </select>
+                                  <span className="h-5 w-px bg-slate-200" />
+                                  <select
+                                    value={time.period}
+                                    onChange={(event) => updateTime({ ...time, period: event.target.value })}
+                                    className="h-7 min-w-0 flex-1 bg-transparent px-1 text-center text-xs font-semibold text-blue-700 outline-none"
+                                    aria-label="Completion period"
+                                  >
+                                    <option value="AM">AM</option>
+                                    <option value="PM">PM</option>
+                                  </select>
+                                </div>
+                              )
+                            })()}
                             {errors.completionTime && <p className="mt-1 text-xs text-red-600">{errors.completionTime}</p>}
                           </div>
                         </div>
@@ -4276,37 +4421,71 @@ console.log("hhh")
             <div className="w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-800">Primary Product</h3>
-                  <p className="text-[11px] text-slate-500">Add product or service details</p>
+                  <h3 className="text-sm font-bold text-slate-800">Customer Products</h3>
+                  <p className="text-[11px] text-slate-500">Add and review primary products or additional services</p>
                 </div>
                 <button type="button" aria-label="Close" onClick={() => setShowAddPrimaryProduct(false)}>
                   <X className="h-5 w-5 text-slate-500" />
                 </button>
               </div>
-              <div className="grid grid-cols-1 gap-x-2 gap-y-3 p-3 sm:grid-cols-2">
+              <div className="max-h-[72vh] overflow-y-auto p-3">
+                <div className="grid gap-3 lg:grid-cols-2">
+                  {[
+                    { title: "Primary Products", action: "Add Product", type: "Primaryproduct", items: customerPrimaryProducts, tone: "bg-emerald-100 border-emerald-200" },
+                    { title: "Additional Services", action: "Add Service", type: "Additionalservice", items: customerAdditionalServices, tone: "bg-amber-100 border-amber-200" }
+                  ].map((section) => (
+                    <section key={section.type} className="rounded-xl border border-slate-200 bg-white shadow-sm">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <h4 className="text-xs font-bold text-slate-800">{section.title}</h4>
+                        <button type="button" onClick={() => selectAddProductType(section.type)} className="text-[11px] font-semibold text-blue-600 hover:underline">{section.action}</button>
+                      </div>
+                      <div className="flex min-h-[142px] flex-wrap items-center gap-3 p-3">
+                        {section.items.length ? section.items.map((item, index) => {
+                          const tag = item?.taggeddata?.[0]
+                          const line2 = section.type === "Primaryproduct" ? item?.licensenumber : tag?.licensenumber
+                          const line3 = section.type === "Primaryproduct" ? item?.applicationDate : tag?.nextDue
+                          return <div key={`${section.type}-${item?._id || item?.product_id || index}`} className={`flex h-24 w-24 flex-col items-center justify-center rounded-full border text-center shadow-sm ${section.tone}`}>
+                            <span className="line-clamp-2 w-20 text-[10px] font-bold text-slate-700">{item?.shortName || item?.productName}</span>
+                            {line2 && <span className="mt-1 text-[9px] font-semibold text-slate-600">{line2}</span>}
+                            {line3 && <span className="mt-1 text-[9px] font-semibold text-rose-500">{section.type === "Primaryproduct" ? "Date" : "Due"}: {new Date(line3).toLocaleDateString("en-GB")}</span>}
+                            <span className="mt-1 text-[9px] font-bold text-emerald-600">Active</span>
+                          </div>
+                        }) : <p className="w-full text-center text-xs text-slate-400">No {section.type === "Primaryproduct" ? "primary products" : "additional services"} added.</p>}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+
+                <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+                  <div className="mb-3 flex gap-2 border-b border-blue-100 pb-2">
+                    {[{ value: "Primaryproduct", label: "Add Primary Product" }, { value: "Additionalservice", label: "Add Additional Service" }].map((option) => (
+                      <button key={option.value} type="button" onClick={() => selectAddProductType(option.value)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${addProductType === option.value ? "bg-blue-600 text-white shadow-sm" : "bg-white text-slate-600 hover:bg-blue-100"}`}>{option.label}</button>
+                    ))}
+                  </div>
+              <div className="grid grid-cols-1 gap-x-2 gap-y-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">Product / Service</label>
                   <select
                     value={primaryProductForm.productId}
                     onChange={(event) => {
-                      const product = primaryProductOptions.find((item) => String(item._id) === event.target.value)
+                      const product = (addProductType === "Primaryproduct" ? primaryProductOptions : additionalProductOptions).find((item) => String(item._id) === event.target.value)
                       setPrimaryProductForm((previous) => ({ ...previous, productId: event.target.value, shortName: product?.shortName || "", productAmount: product?.productPrice || "" }))
                     }}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     <option value="">Select name</option>
-                    {primaryProductOptions.map((product) => (
+                    {(addProductType === "Primaryproduct" ? primaryProductOptions : additionalProductOptions).map((product) => (
                       <option key={product._id} value={product._id}>
                         {product.productName || product.shortName}
                       </option>
                     ))}
                   </select>
                 </div>
-                <div>
+                {addProductType === "Primaryproduct" && <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">Short Name</label>
                   <input value={primaryProductForm.shortName} readOnly className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500" placeholder="Enter Short Name" />
-                </div>
-                <div>
+                </div>}
+                {addProductType === "Primaryproduct" && <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">License Number</label>
                   <input
                     inputMode="numeric"
@@ -4324,15 +4503,29 @@ console.log("hhh")
                         {primaryProductLicenseValidation.message}
                       </p>
                     )}
-                </div>
-                <div>
+                </div>}
+                {addProductType === "Additionalservice" && <>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">Tag License Number</label>
+                    <SearchableSelect value={primaryProductForm.taggedLicense} onChange={(value) => setPrimaryProductForm((previous) => ({ ...previous, taggedLicense: value }))} options={eligibleLicenses.map((license) => ({ value: license, label: license }))} placeholder="Select primary license" compact />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">Next Due Date</label>
+                    <input type="date" min={today} value={primaryProductForm.nextDue} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, nextDue: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">Next Due Amount</label>
+                    <input type="number" min="0.01" value={primaryProductForm.nextDueAmount} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, nextDueAmount: event.target.value, productAmount: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Enter amount" />
+                  </div>
+                </>}
+                {addProductType === "Primaryproduct" && <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">Software Trade</label>
                   <select value={primaryProductForm.softwareTrade} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, softwareTrade: event.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <option value="">Select Software Trade</option>
                     {softwareTrades.map((trade) => <option key={trade} value={trade}>{trade}</option>)}
                   </select>
-                </div>
-                <div>
+                </div>}
+                {addProductType === "Primaryproduct" && <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">Application Date</label>
                   <input
                     type="date"
@@ -4340,7 +4533,7 @@ console.log("hhh")
                     onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, applicationDate: event.target.value }))}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
-                </div>
+                </div>}
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">Amount</label>
                   <input type="number" min="0" value={primaryProductForm.productAmount} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, productAmount: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Enter amount" />
@@ -4351,6 +4544,8 @@ console.log("hhh")
                     <option value="Running">Active</option>
                     <option value="Deactive">Inactive</option>
                   </select>
+                </div>
+              </div>
                 </div>
               </div>
               <div className="flex justify-end gap-2 border-t border-slate-200 px-3 py-3">
