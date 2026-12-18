@@ -49,6 +49,11 @@ const CallRegistrationSchema = new mongoose.Schema(
           },
           solution: String,
           status: String,
+          googleReview: {
+            type: String,
+            enum: ["yes", "no"],
+            default: "no"
+          },
           attendedBy: [],
           completedBy: []
         }

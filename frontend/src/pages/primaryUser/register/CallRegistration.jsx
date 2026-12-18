@@ -118,6 +118,7 @@ export default function CallRegistration() {
       noofusers: "",
       productAmount: "",
       isActive: "Running",
+      googleReview: "no",
       taggedLicenses: [],
       taggedLicenseDueDates: {}
     }
@@ -1339,7 +1340,8 @@ Problem:    \t${selectedText}
         incomingNumber: "",
         token: "",
         description: "",
-        solution: ""
+        solution: "",
+        googleReview: "no"
       })
       setIsRunning(true)
       const currentTime = new Date()
@@ -2609,6 +2611,27 @@ const ProductCircleCard = ({
                                   { value: "solved", label: "Solved" }
                                 ]
                                 return <Select inputId="status" className="mt-1" options={options} value={options.find((option) => option.value === field.value) || options[0]} onChange={(option) => field.onChange(option?.value)} styles={compactSelectStyles} menuPortalTarget={document.body} menuPosition="fixed" />
+                              }}
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="googleReview"
+                              className="block text-xs font-medium text-gray-700"
+                            >
+                              Did the customer leave a Google review?
+                            </label>
+                            <Controller
+                              name="googleReview"
+                              control={control}
+                              defaultValue="no"
+                              render={({ field }) => {
+                                const options = [
+                                  { value: "yes", label: "Yes" },
+                                  { value: "no", label: "No" }
+                                ]
+                                return <Select inputId="googleReview" className="mt-1" options={options} value={options.find((option) => option.value === field.value) || options[1]} onChange={(option) => field.onChange(option?.value)} styles={compactSelectStyles} menuPortalTarget={document.body} menuPosition="fixed" />
                               }}
                             />
                           </div>

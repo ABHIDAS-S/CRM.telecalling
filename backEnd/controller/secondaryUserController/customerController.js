@@ -3447,6 +3447,7 @@ export const customerCallRegistration = async (req, res) => {
 
           callToUpdate.formdata.solution = calldata.formdata.solution
           callToUpdate.formdata.status = calldata.formdata.status
+          callToUpdate.formdata.googleReview = calldata.formdata.googleReview || "no"
           let existingAttendedBy = callToUpdate.formdata.attendedBy;
 
           // Convert to array if it's a string
