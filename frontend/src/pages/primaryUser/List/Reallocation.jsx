@@ -181,7 +181,7 @@ console.log(reduxselectedBranch)
           setSelectedCompanyBranch(loggeduserBranches[0].value)
         }
       } else {
-        const loggeduserBranches = loggedUser.selected.map((item) => {
+        const loggeduserBranches = (loggedUser.leadAccessibleBranches || loggedUser.selected).map((item) => {
           return { value: item.branch_id, label: item.branchName }
         })
         setLoggeduserBranches(loggeduserBranches)

@@ -1153,62 +1153,41 @@ console.log(checkinTime)
         } else {
           console.log("GGGGGGGGGggggggggggggggggggggggggg")
           setMessage({ top: "", bottom: "" })
-          // const response = await fetch(
-          //   `http://localhost:9000/api/auth/leave?selectedid=${user._id}&assignedto=${user.assignedto}`,
-          //   {
-          //     method: "POST",
-          //     headers: {
-          //       "Content-Type": "application/json"
-          //     },
-          //     body: JSON.stringify(formData),
-          //     credentials: "include"
-          //   }
-          // )
-          const response = await fetch(
-            `https://crm.camet.in/api/auth/leave?selectedid=${user._id}&assignedto=${user.assignedto}`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json"
-              },
-              body: JSON.stringify(formData),
-              credentials: "include"
+          const response = await api.post("/auth/leave", formData, {
+            params: {
+              selectedid: user._id,
+              assignedto: user.assignedto
             }
-          )
+          })
+          const responseData = response.data
 
-          const responseData = await response.json()
-
-          if (!response.ok) {
-            throw new Error("Failed to apply for leave")
-          } else {
-            setLoader(false)
-            setEdit(false)
-            if (response.status === 200) {
-              setSelectedTab("Leave")
-              refreshHook()
-              refreshHookCompensatory()
-              setFormData((prev) => ({
-                ...prev,
-                leaveDate: "",
-                leaveType: "Full Day",
-                onsiteType: "Full Day",
-                halfDayPeriod: "Morning",
-                onsite: false,
-                leaveCategory: "",
-                reason: "",
-                description: ""
-              }))
-              setErrors({})
-              setShowModal(false)
-              toast.success(responseData.message)
-              return true
-            } else if (response.status === 201) {
-              setMessage((prev) => ({
-                ...prev,
-                bottom: responseData.message
-              }))
-              return false
-            }
+          setLoader(false)
+          setEdit(false)
+          if (response.status === 200) {
+            setSelectedTab("Leave")
+            refreshHook()
+            refreshHookCompensatory()
+            setFormData((prev) => ({
+              ...prev,
+              leaveDate: "",
+              leaveType: "Full Day",
+              onsiteType: "Full Day",
+              halfDayPeriod: "Morning",
+              onsite: false,
+              leaveCategory: "",
+              reason: "",
+              description: ""
+            }))
+            setErrors({})
+            setShowModal(false)
+            toast.success(responseData.message)
+            return true
+          } else if (response.status === 201) {
+            setMessage((prev) => ({
+              ...prev,
+              bottom: responseData.message
+            }))
+            return false
           }
         }
       } else if (tab === "New Onsite" || tab === "Edit Onsite") {
@@ -1291,13 +1270,16 @@ console.log(checkinTime)
         setMessage({ top: "", bottom: "" })
         setLoader(true)
 
-        // const response = await api.post(
-        //   `http://localhost:9000/api/auth/onsiteRegister?selectedid=${user._id}&assignedto=${user.assignedto}&compensatoryLeave=${isHaveCompensatoryleave}`,
-        //   { formData, tableRows }
-        // )
         const response = await api.post(
-          `https://crm.camet.in/api/auth/onsiteRegister?selectedid=${user._id}&assignedto=${user.assignedto}&compensatoryLeave=${isHaveCompensatoryleave}`,
-          { formData, tableRows }
+          "/auth/onsiteRegister",
+          { formData, tableRows },
+          {
+            params: {
+              selectedid: user._id,
+              assignedto: user.assignedto,
+              compensatoryLeave: isHaveCompensatoryleave
+            }
+          }
         )
 
         if (response.status === 200) {
@@ -1365,12 +1347,8 @@ console.log(checkinTime)
           assignedto: user?.assignedto
         }
 
-        // const response = await api.post(
-        //   "http://localhost:9000/api/auth/misspunchRegister",
-        //   misspunchPayload
-        // )
         const response = await api.post(
-          "https://crm.camet.in/api/auth/misspunchRegister",
+          "/auth/misspunchRegister",
           misspunchPayload
         )
 

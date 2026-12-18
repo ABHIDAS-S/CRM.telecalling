@@ -261,6 +261,7 @@ console.log(filteredselectedCategory)
                   pendingCalls: 0,
                   colleagueSolved: 0,
                   datecalls: 0,
+                  googleReviewCount: 0,
                   totalDurationSeconds: 0,
                   todaysCalls: 0,
                   selected: call.selected || []
@@ -271,6 +272,7 @@ console.log(filteredselectedCategory)
                 existing.colleagueSolved += Number(call.colleagueSolved || 0)
                 existing.todaysCalls += Number(call.todaysCalls || 0)
                 existing.datecalls += Number(call.datecalls || 0)
+                existing.googleReviewCount += Number(call.googleReviewCount || 0)
                 existing.totalDurationSeconds += Number(call.totalDurationSeconds || 0)
                 staffById.set(String(call.callerId), existing)
               })
@@ -1011,6 +1013,11 @@ console.log(selectedBranch)
                         Colleague Solved
                       </th>
                     )}
+                    {isToggled && (
+                      <th className="px-3 py-2.5 text-center text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+                        Google Review Count
+                      </th>
+                    )}
                     {!isToggled && (
                       <th className="px-3 py-2.5 text-center text-[10px] font-semibold uppercase tracking-wider text-slate-300">
                         Today's Calls
@@ -1057,6 +1064,11 @@ console.log(selectedBranch)
                           {isToggled && (
                             <td className="px-3 py-2.5 text-center text-xs text-slate-600">
                               {item.colleagueSolved}
+                            </td>
+                          )}
+                          {isToggled && (
+                            <td className="px-3 py-2.5 text-center text-xs font-medium text-sky-700">
+                              {item.googleReviewCount || 0}
                             </td>
                           )}
                           {!isToggled && (

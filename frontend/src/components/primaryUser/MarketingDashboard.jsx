@@ -634,10 +634,11 @@ const MarketingDashboard = () => {
       setUser(storedUser)
       setLeadCountScope(isMarketingDepartment(storedUser) ? "owned" : "all")
       setselecteduserName(storedUser.name)
-      setselectedBranch(storedUser.selected[0].branch_id)
+      const leadBranches = storedUser.leadAccessibleBranches || storedUser.selected
+      setselectedBranch(leadBranches[0].branch_id)
       setbranchOptions((prev) => [
         ...prev,
-        ...storedUser.selected.map((branch) => ({
+        ...leadBranches.map((branch) => ({
           id: branch.branch_id,
           label: branch.branchName
         }))

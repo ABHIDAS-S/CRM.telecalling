@@ -199,7 +199,7 @@ export default function ClosedLeads() {
     setisdepartmentAccountant(userData.department?.code === "DEPARTMENT2")
     setLoggedUser(userData)
     setloggedUserBranches(
-      (userData.selected || []).map((branch) => ({
+      (userData.leadAccessibleBranches || userData.selected || []).map((branch) => ({
         value: branch.branch_id,
         label: branch.branchName
       }))

@@ -22,6 +22,7 @@ import { toast } from "react-toastify"
 import UseFetch from "../../../hooks/useFetch"
 import AnnouncementBanner from "../../../components/primaryUser/AnnouncementBanner"
 import AnnouncementModal from "../../../components/primaryUser/AnnouncementModal"
+import { LeadhistoryModal } from "../../../components/primaryUser/LeadhistoryModal"
 
 const workStatuses = [
   { label: "All", count: 0, icon: FolderKanban, accent: "slate" },
@@ -89,6 +90,19 @@ const to24HourTime = (hour, minute, period) => {
   return `${String(normalizedHour).padStart(2, "0")}:${minute}`
 }
 
+const to12HourTimeParts = (value) => {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return { hour: "", minute: "00", period: "AM" }
+  }
+  const hours = date.getHours()
+  return {
+    hour: String(hours % 12 || 12).padStart(2, "0"),
+    minute: String(date.getMinutes()).padStart(2, "0"),
+    period: hours >= 12 ? "PM" : "AM"
+  }
+}
+
 const isResearchAndDevelopmentDepartment = (department) => {
   if (department?.code === "DEPARTMENT5") return true
   const departmentName = String(department?.department || department?.name || department || "")
@@ -105,6 +119,24 @@ const getWorkedDuration = (sessions = [], activeStartedAt) => {
     return sum + (Number.isNaN(startedAt) ? 0 : Math.max(0, endedAt - startedAt))
   }, 0) || (activeStartedAt ? Math.max(0, now - new Date(activeStartedAt).getTime()) : 0)
   const minutes = Math.floor(total / 60000)
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`
+}
+
+const getCompletedDuration = (allocationDate, allocationTime, targetDate, completedAt) => {
+  const start = new Date(allocationDate)
+  const target = new Date(targetDate)
+  const completed = new Date(completedAt)
+  const timeParts = String(allocationTime || "").match(/^(\d{1,2}):(\d{2})$/)
+
+  if (Number.isNaN(start.getTime()) || Number.isNaN(target.getTime()) || !timeParts) return "-"
+
+  start.setHours(Number(timeParts[1]), Number(timeParts[2]), 0, 0)
+  const end = !Number.isNaN(completed.getTime()) && completed > target
+    ? completed
+    : target
+  const duration = Math.max(0, end - start)
+  if (!duration) return "-"
+  const minutes = Math.floor(duration / 60000)
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`
 }
 
@@ -204,6 +236,8 @@ const toWorkItem = (lead) => ({
   progress: 0,
   assignedDeveloper: lead.assignedDeveloper || "",
   assignedDeveloperId: lead.assignedDeveloperId || "",
+  projectManager: lead.projectManager || "",
+  projectManagerId: lead.projectManagerId || "",
   allocatedBy: lead.allocatedBy || "",
   allocatedTo: lead.allocatedTo || lead.assignedDeveloper || "",
   isSelfAllocated: Boolean(lead.isSelfAllocated),
@@ -240,6 +274,7 @@ export default function ResearchandDevelopement() {
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const [developmentStaff, setDevelopmentStaff] = useState([])
+  const [projectManagers, setProjectManagers] = useState([])
   const [nextAllocationTasks, setNextAllocationTasks] = useState([])
   const [refreshKey, setRefreshKey] = useState(0)
   const [selectedWork, setSelectedWork] = useState(null)
@@ -249,6 +284,7 @@ export default function ResearchandDevelopement() {
   const [endTaskWork, setEndTaskWork] = useState(null)
   const [taskDescription, setTaskDescription] = useState("")
   const [timelineWork, setTimelineWork] = useState(null)
+  const [historyWork, setHistoryWork] = useState(null)
   const [descriptionWork, setDescriptionWork] = useState(null)
   const [activeStatusFilter, setActiveStatusFilter] = useState("New")
   const [completedFilterMenu, setCompletedFilterMenu] = useState(null)
@@ -307,15 +343,27 @@ export default function ResearchandDevelopement() {
       try {
         const response = await api.get("/auth/getallUsers?isVerified=true")
         const users = response.data?.data?.allusers || []
-        const researchAndDevelopmentUsers = users.filter(
+        const verifiedStaff = users.filter(
+          (user) =>
+            user?._id &&
+            user?.isVerified === true &&
+            (String(user?.role || "").toLowerCase() === "staff" || Boolean(user?.department))
+        )
+        const researchAndDevelopmentUsers = verifiedStaff.filter(
           (user) =>
             user.department?.department?.trim().toLowerCase() ===
             "research and development"
         )
 
-        if (active) setDevelopmentStaff(researchAndDevelopmentUsers)
+        if (active) {
+          setDevelopmentStaff(researchAndDevelopmentUsers)
+          setProjectManagers(verifiedStaff)
+        }
       } catch {
-        if (active) setDevelopmentStaff([])
+        if (active) {
+          setDevelopmentStaff([])
+          setProjectManagers([])
+        }
       }
     }
 
@@ -350,7 +398,10 @@ export default function ResearchandDevelopement() {
   }, [])
 
   const scopedWorkItems = workItems.filter((item) => {
-    if (!isInSelectedPeriod(item, month, year)) return false
+    // Active work must remain actionable regardless of when it was allocated.
+    // The month/year selector is only meaningful for completed work, where it
+    // filters by the completion date for historical reporting.
+    if (item.status === "Completed" && !isInSelectedPeriod(item, month, year)) return false
 
     // New leads are unallocated, so they do not belong to a particular
     // developer yet. Keep them visible (and counted) in both lead scopes.
@@ -385,7 +436,10 @@ export default function ResearchandDevelopement() {
     if (Number.isNaN(rightTime)) return -1
     return leftTime - rightTime
   })
-  const showAllocationColumns = activeStatusFilter !== "New"
+  // Keep task details, including the task title, consistent across every tile.
+  const showAllocationColumns = true
+  const showDurationColumn = activeStatusFilter === "Completed"
+  const tableColumnCount = showDurationColumn ? 16 : 15
   const announcement = announcementList?.[0]?.announcement
     ? announcementList[0]
     : { announcementTitle: "Announcements", announcement: "There are no announcements at the moment.", postedBy: "CAMET CRM" }
@@ -398,19 +452,23 @@ export default function ResearchandDevelopement() {
   }
 
   const openAllocation = (item) => {
+    const completionTime = to12HourTimeParts(item.expectedCompletionDate)
     setSelectedWork(item)
     setAllocation({
-      allocationDate: item.followupClosedDate,
+      allocationDate: toDateInputValue(item.followupClosedDate),
       allocationTime: getCurrentTime(),
       assignedBy: loggedUser?.name || "",
+      projectManager: item.projectManagerId || "",
       assignedDeveloper: item.assignedDeveloper || "",
       priority: item.priority,
-      expectedCompletionDate: "",
-      expectedCompletionHour: "",
-      expectedCompletionMinute: "00",
-      expectedCompletionPeriod: "AM",
-      taskTitle: "",
-      allocationDescription: ""
+      expectedCompletionDate: item.expectedCompletionDate
+        ? toDateInputValue(item.expectedCompletionDate)
+        : "",
+      expectedCompletionHour: completionTime.hour,
+      expectedCompletionMinute: completionTime.minute,
+      expectedCompletionPeriod: completionTime.period,
+      taskTitle: item.taskTitle || "",
+      allocationDescription: item.allocationDescription || ""
     })
     setModal("allocation")
   }
@@ -471,12 +529,30 @@ export default function ResearchandDevelopement() {
     }
   }
 
+  const openEventLog = async (item) => {
+    setHistoryWork({ leadId: item.id, historyList: [] })
+    setModal("history")
+
+    try {
+      const response = await api.get("/lead/getSelectedLead", {
+        params: { leadId: item.leadDocId }
+      })
+      setHistoryWork({
+        leadId: item.id,
+        historyList: response.data?.data?.[0]?.activityLog || []
+      })
+    } catch {
+      toast.error("Unable to load lead event log")
+    }
+  }
+
   const saveAllocation = async (event) => {
     event.preventDefault()
     try {
       await api.post("/lead/rnd-allocation", {
         leadDocId: selectedWork.leadDocId,
         allocatedTo: allocation.assignedDeveloper,
+        projectManager: allocation.projectManager,
         allocationDate: allocation.allocationDate,
         allocationTime: allocation.allocationTime,
         expectedCompletionDate: allocation.expectedCompletionDate
@@ -581,7 +657,7 @@ export default function ResearchandDevelopement() {
         expectedCompletionDate: update.isNeedChangeDate ? update.expectedCompletionDate : undefined
       })
       const task = response.data?.data || {}
-      setWorkItems((items) => items.map((item) => item.id === selectedWork.id ? { ...item, status: task.taskStatus, taskRemark: task.taskRemark, expectedCompletionDate: task.expectedCompletionDate || item.expectedCompletionDate, taskCompletedAt: task.taskCompletedAt || item.taskCompletedAt, taskTimeline: task.taskTimeline || item.taskTimeline } : item))
+      setWorkItems((items) => items.map((item) => item.id === selectedWork.id ? { ...item, status: task.taskStatus, taskRemark: task.taskRemark, expectedCompletionDate: task.expectedCompletionDate || item.expectedCompletionDate, taskCompletedAt: task.taskCompletedAt || item.taskCompletedAt, taskSessions: task.taskSessions || item.taskSessions, taskTimeline: task.taskTimeline || item.taskTimeline } : item))
       setModal(null)
       toast.success("Task status updated")
     } catch (error) {
@@ -651,7 +727,7 @@ export default function ResearchandDevelopement() {
           <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div className="flex items-center gap-2.5">
               <span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-50 text-blue-600"><FolderKanban size={18} /></span>
-              <div><h2 className="text-sm font-semibold text-slate-900">{activeStatusFilter} leads</h2><p className="text-xs text-slate-500">Click a status tile to change the list</p></div>
+              <div><h2 className="text-sm font-semibold text-slate-900">{activeStatusFilter} leads <span className="text-slate-500">({filteredWorkItems.length})</span></h2><p className="text-xs text-slate-500">Click a status tile to change the list</p></div>
             </div>
             <div className="flex w-full items-center gap-2 sm:w-auto">
               <div className="relative min-w-0 flex-1 sm:w-28 sm:flex-none"><button type="button" onClick={() => setCompletedFilterMenu(completedFilterMenu === "scope" ? null : "scope")} className="flex h-8 w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-100"><span className="inline-flex items-center gap-1.5"><SlidersHorizontal size={13} className="text-blue-600" />{leadScope}</span><ChevronRight size={14} className={`transition ${completedFilterMenu === "scope" ? "-rotate-90 text-blue-600" : "rotate-90 text-slate-400"}`} /></button>{completedFilterMenu === "scope" && <div className="absolute right-0 top-10 z-30 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"><p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Lead visibility</p>{["All", "Owned"].map((scope) => <button type="button" key={scope} onClick={() => { setLeadScope(scope); setCompletedFilterMenu(null) }} className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${leadScope === scope ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"}`}><span>{scope === "All" ? "All leads" : "Assigned to me"}</span>{leadScope === scope && <CheckCircle2 size={13} />}</button>)}</div>}</div>
@@ -662,18 +738,18 @@ export default function ResearchandDevelopement() {
             </div>}</div>
           </div>
 
-          <div className="hidden min-h-0 flex-1 overflow-y-auto overflow-x-hidden md:block">
-            <table className="w-full table-fixed text-left text-xs">
-              <thead className="sticky top-0 z-20 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 shadow-sm"><tr><th className="w-[60px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Lead ID</th><th className="w-[120px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Customer</th>{showAllocationColumns && <><th className="w-[160px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Task title</th><th className="hidden w-[110px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold lg:table-cell">Developer</th><th className="hidden w-[80px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold xl:table-cell">Priority</th><th className="hidden w-[80px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold xl:table-cell">Remaining</th></>}<th className="w-[90px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Status</th><th className="w-[110px] whitespace-nowrap bg-slate-50 px-3 py-2 text-center font-semibold">Start</th><th className="w-[52px] whitespace-nowrap bg-slate-50 px-3 py-2 text-center font-semibold">End</th><th className="hidden w-[52px] whitespace-nowrap bg-slate-50 px-3 py-2 text-center font-semibold xl:table-cell">Timeline</th><th className="w-[90px] whitespace-nowrap bg-slate-50 px-2 py-2 text-center font-semibold">Action</th></tr></thead>
+          <div className="hidden min-h-0 flex-1 overflow-auto md:block">
+            <table className="min-w-[1550px] w-full table-fixed text-left text-xs">
+              <thead className="sticky top-0 z-20 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 shadow-sm"><tr><th className="w-[60px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Lead ID</th><th className="w-[120px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Customer</th><th className="hidden w-[110px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold xl:table-cell">Project Manager</th><th className="w-[160px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Task title</th>{showAllocationColumns && <><th className="hidden w-[110px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold lg:table-cell">Developer</th><th className="hidden w-[80px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold xl:table-cell">Priority</th><th className="hidden w-[80px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold xl:table-cell">Remaining</th></>}<th className="w-[90px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Status</th><th className="w-[105px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Start date</th><th className="w-[105px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Target date</th>{showDurationColumn && <th className="w-[90px] whitespace-nowrap bg-slate-50 px-3 py-2 font-semibold">Duration</th>}<th className="w-[110px] whitespace-nowrap bg-slate-50 px-3 py-2 text-center font-semibold">Start</th><th className="w-[52px] whitespace-nowrap bg-slate-50 px-3 py-2 text-center font-semibold">End</th><th className="hidden w-[52px] whitespace-nowrap bg-slate-50 px-3 py-2 text-center font-semibold xl:table-cell">Timeline</th><th className="w-[52px] whitespace-nowrap bg-slate-50 px-3 py-2 text-center font-semibold">Event Log</th><th className="w-[90px] whitespace-nowrap bg-slate-50 px-2 py-2 text-center font-semibold">Action</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {isLoading ? (
-                  <tr><td colSpan="11" className="px-5 py-10 text-center text-sm text-slate-500">Loading R&D leads...</td></tr>
+                  <tr><td colSpan={tableColumnCount} className="px-5 py-10 text-center text-sm text-slate-500">Loading R&D leads...</td></tr>
                 ) : loadError ? (
-                  <tr><td colSpan="11" className="px-5 py-10 text-center text-sm text-rose-600">{loadError}</td></tr>
+                  <tr><td colSpan={tableColumnCount} className="px-5 py-10 text-center text-sm text-rose-600">{loadError}</td></tr>
                 ) : filteredWorkItems.length === 0 ? (
-                  <tr><td colSpan="11" className="px-5 py-10 text-center text-sm text-slate-500">No {activeStatusFilter.toLowerCase()} leads found.</td></tr>
+                  <tr><td colSpan={tableColumnCount} className="px-5 py-10 text-center text-sm text-slate-500">No {activeStatusFilter.toLowerCase()} leads found.</td></tr>
                 ) : (
-                  filteredWorkItems.map((item) => <WorkRow key={item.leadDocId} item={item} showAllocationColumns={showAllocationColumns} canOperate={String(item.assignedDeveloperId) === String(loggedUser?._id)} isActive={Boolean(item.taskStartedAt && !item.taskEndedAt)} onAllocate={openAllocation} onUpdate={openUpdate} onStart={startTask} onEnd={openEndTask} onReject={rejectTask} onDescription={(work) => { setDescriptionWork(work); setModal("description") }} onTimeline={openTimeline} />)
+                  filteredWorkItems.map((item) => <WorkRow key={item.leadDocId} item={item} showAllocationColumns={showAllocationColumns} showDurationColumn={showDurationColumn} canOperate={String(item.assignedDeveloperId) === String(loggedUser?._id)} isActive={Boolean(item.taskStartedAt && !item.taskEndedAt)} onAllocate={openAllocation} onUpdate={openUpdate} onStart={startTask} onEnd={openEndTask} onReject={rejectTask} onDescription={(work) => { setDescriptionWork(work); setModal("description") }} onTimeline={openTimeline} onEventLog={openEventLog} />)
                 )}
               </tbody>
             </table>
@@ -686,10 +762,11 @@ export default function ResearchandDevelopement() {
           </div>
         </section>
       </div>
-      {modal === "allocation" && <AllocationModal work={selectedWork} value={allocation} developmentStaff={developmentStaff} onChange={setAllocation} onClose={() => setModal(null)} onSubmit={saveAllocation} />}
+      {modal === "allocation" && <AllocationModal work={selectedWork} value={allocation} developmentStaff={developmentStaff} projectManagers={projectManagers} onChange={setAllocation} onClose={() => setModal(null)} onSubmit={saveAllocation} />}
       {modal === "update" && <WorkUpdateModal work={selectedWork} value={update} developmentStaff={developmentStaff} onChange={setUpdate} onClose={() => setModal(null)} onSubmit={saveUpdate} />}
       {modal === "end-task" && <EndTaskModal work={endTaskWork} value={taskDescription} onChange={setTaskDescription} onClose={() => setModal(null)} onSubmit={saveEndTask} />}
       {modal === "timeline" && <TaskTimelineModal work={timelineWork} onClose={() => setModal(null)} />}
+      {modal === "history" && <LeadhistoryModal selectedLeadId={historyWork?.leadId} historyList={historyWork?.historyList} handlecloseModal={() => setModal(null)} />}
       {modal === "description" && <WorkDescriptionModal work={descriptionWork} onClose={() => setModal(null)} />}
       {openAnnouncementPopup && <AnnouncementModal open={openAnnouncementPopup} isAdmin={loggedUser?.role === "Admin"} announcements={announcement} onSubmit={saveAnnouncement} onClose={() => setOpenAnnouncementPopup(false)} onSuccess={() => setOpenAnnouncementPopup(false)} />}
     </main>
@@ -700,7 +777,7 @@ function CellTooltip({ value, className = "" }) {
   return <span className="group relative block min-w-0"><span className={`block truncate ${className}`}>{value}</span><span role="tooltip" className="pointer-events-none invisible absolute left-0 top-[calc(100%+6px)] z-30 max-w-64 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium normal-case text-white opacity-0 shadow-lg transition group-hover:visible group-hover:opacity-100">{value}</span></span>
 }
 
-function WorkRow({ item, showAllocationColumns, canOperate, isActive, onAllocate, onUpdate, onStart, onEnd, onReject, onDescription, onTimeline }) {
+function WorkRow({ item, showAllocationColumns, showDurationColumn, canOperate, isActive, onAllocate, onUpdate, onStart, onEnd, onReject, onDescription, onTimeline, onEventLog }) {
   const isAllocated = Boolean(item.assignedDeveloper) && item.status !== "New"
   const isStartEndBlocked = ["Hold", "Completed"].includes(item.status)
   const isCompleted = item.status === "Completed"
@@ -708,6 +785,9 @@ function WorkRow({ item, showAllocationColumns, canOperate, isActive, onAllocate
   const remainingDays = getRemainingDays(item.status, item.expectedCompletionDate)
   const startedAt = formatTime(item.taskStartedAt)
   const workedDuration = getWorkedDuration(item.taskSessions, item.taskStartedAt)
+  const completedDuration = isCompleted
+    ? getCompletedDuration(item.allocationDate, item.allocationTime, item.expectedCompletionDate, getCompletedAt(item))
+    : "-"
   const startDisabled = !isAllocated || !canOperate || isActive || isStartEndBlocked
   const endDisabled = !isAllocated || !canOperate || !isActive || isStartEndBlocked
   const startClass = isCompleted
@@ -719,7 +799,7 @@ function WorkRow({ item, showAllocationColumns, canOperate, isActive, onAllocate
       : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
   const blockedTitle = isStartEndBlocked ? "Tasks on hold or completed cannot be started or ended" : !isAllocated ? "Allocate a developer first" : "Only the assigned developer can start or end this task"
   const title = item.taskTitle || item.work
-  return <tr className="text-slate-600 transition hover:bg-slate-50/80"><td className="whitespace-nowrap px-3 py-2 font-semibold text-blue-600">{item.id}</td><td className="px-3 py-2"><CellTooltip value={item.customer} className="font-medium uppercase text-slate-700" /></td>{showAllocationColumns && <><td className="px-3 py-2">{isAllocated && <span className="group relative block min-w-0"><button type="button" onClick={() => onDescription(item)} className="block w-full truncate text-left font-semibold text-blue-600 transition hover:text-blue-800 hover:underline" title="View task description">{title}</button><span role="tooltip" className="pointer-events-none invisible absolute left-0 top-[calc(100%+6px)] z-30 max-w-64 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition group-hover:visible group-hover:opacity-100">{title}</span></span>}</td><td className="hidden px-3 py-2 lg:table-cell">{isAllocated && <CellTooltip value={item.assignedDeveloper || "-"} className="font-medium text-slate-700" />}</td><td className="hidden px-3 py-2 xl:table-cell">{isAllocated && <Badge className={priorityStyles[item.priority]}>{item.priority}</Badge>}</td><td className="hidden whitespace-nowrap px-3 py-2 font-semibold text-slate-600 xl:table-cell">{isAllocated && remainingDays}</td></>}<td className="px-3 py-2"><Badge className={statusStyles[item.status]}>{item.status}</Badge></td><td className="px-3 py-2 text-center"><button type="button" disabled={startDisabled} onClick={() => onStart(item)} title={startDisabled ? blockedTitle : "Start task"} className={`inline-flex h-8 max-w-full items-center gap-1 truncate rounded-md px-2 text-xs font-bold transition ${startClass}`}><Play size={13} strokeWidth={2.5} /><span className="truncate">{isCompleted ? "Completed" : startedAt ? `Running · ${workedDuration}` : "Start"}</span></button></td><td className="px-3 py-2 text-center"><button type="button" disabled={endDisabled} onClick={() => onEnd(item)} title={endDisabled ? blockedTitle : "End task"} className={`inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-semibold transition ${endDisabled ? disabledClass : "bg-rose-50 text-rose-600 hover:bg-rose-100"}`}><Square size={12} />End</button></td><td className="hidden px-3 py-2 text-center xl:table-cell"><button type="button" disabled={!isAllocated} onClick={() => onTimeline(item)} title={isAllocated ? "View Coding & QC timeline" : "Allocate a developer first"} className={`inline-grid h-8 w-8 place-items-center rounded-md transition ${isAllocated ? "bg-violet-50 text-violet-600 hover:bg-violet-100" : disabledClass}`}><Clock3 size={14} /></button></td><td className="px-2 py-2 text-center"><div className="flex justify-center gap-1.5"><button type="button" onClick={() => isAllocated ? onUpdate(item) : onAllocate(item)} title={isAllocated ? "Task status" : "Allocate work"} className="inline-grid h-9 w-9 place-items-center rounded-lg bg-blue-50 text-blue-600 transition hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-300">{isAllocated ? <Pencil size={17} /> : <UserRoundCheck size={18} />}</button>{(isAllocated || item.status === "New") && <button type="button" onClick={() => onReject(item)} title="Reject Coding & QC task" className="inline-grid h-9 w-9 place-items-center rounded-lg bg-rose-50 text-rose-600 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-200"><X size={17} strokeWidth={2.5} /></button>}</div></td></tr>
+  return <tr className="text-slate-600 transition hover:bg-slate-50/80"><td className="whitespace-nowrap px-3 py-2 font-semibold text-blue-600">{item.id}</td><td className="px-3 py-2"><CellTooltip value={item.customer} className="font-medium uppercase text-slate-700" /></td><td className="hidden px-3 py-2 xl:table-cell"><CellTooltip value={item.projectManager || "-"} className="font-medium text-slate-700" /></td>{showAllocationColumns && <><td className="px-3 py-2">{item.taskTitle && <span className="group relative block min-w-0"><button type="button" onClick={() => onDescription(item)} className="block w-full truncate text-left font-semibold text-blue-600 transition hover:text-blue-800 hover:underline" title="View task description">{title}</button><span role="tooltip" className="pointer-events-none invisible absolute left-0 top-[calc(100%+6px)] z-30 max-w-64 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition group-hover:visible group-hover:opacity-100">{title}</span></span>}</td><td className="hidden px-3 py-2 lg:table-cell">{isAllocated && <CellTooltip value={item.assignedDeveloper || "-"} className="font-medium text-slate-700" />}</td><td className="hidden px-3 py-2 xl:table-cell">{isAllocated && <Badge className={priorityStyles[item.priority]}>{item.priority}</Badge>}</td><td className="hidden whitespace-nowrap px-3 py-2 font-semibold text-slate-600 xl:table-cell">{isAllocated && remainingDays}</td></>}<td className="px-3 py-2"><Badge className={statusStyles[item.status]}>{item.status}</Badge></td><td className="whitespace-nowrap px-3 py-2">{formatWorkDate(item.taskStartedAt)}</td><td className="whitespace-nowrap px-3 py-2">{formatWorkDate(item.expectedCompletionDate)}</td>{showDurationColumn && <td className="whitespace-nowrap px-3 py-2 font-semibold text-slate-700">{completedDuration}</td>}<td className="px-3 py-2 text-center"><button type="button" disabled={startDisabled} onClick={() => onStart(item)} title={startDisabled ? blockedTitle : "Start task"} className={`inline-flex h-8 max-w-full items-center gap-1 truncate rounded-md px-2 text-xs font-bold transition ${startClass}`}><Play size={13} strokeWidth={2.5} /><span className="truncate">{isCompleted ? "Completed" : startedAt ? `Running · ${workedDuration}` : "Start"}</span></button></td><td className="px-3 py-2 text-center"><button type="button" disabled={endDisabled} onClick={() => onEnd(item)} title={endDisabled ? blockedTitle : "End task"} className={`inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-semibold transition ${endDisabled ? disabledClass : "bg-rose-50 text-rose-600 hover:bg-rose-100"}`}><Square size={12} />End</button></td><td className="hidden px-3 py-2 text-center xl:table-cell"><button type="button" disabled={!isAllocated} onClick={() => onTimeline(item)} title={isAllocated ? "View Coding & QC timeline" : "Allocate a developer first"} className={`inline-grid h-8 w-8 place-items-center rounded-md transition ${isAllocated ? "bg-violet-50 text-violet-600 hover:bg-violet-100" : disabledClass}`}><Clock3 size={14} /></button></td><td className="px-3 py-2 text-center"><button type="button" onClick={() => onEventLog(item)} title="View lead event log" className="inline-grid h-8 w-8 place-items-center rounded-md bg-violet-50 text-violet-600 transition hover:bg-violet-100"><Clock3 size={14} /></button></td><td className="px-2 py-2 text-center"><div className="flex justify-center gap-1.5"><button type="button" onClick={() => isAllocated ? onUpdate(item) : onAllocate(item)} title={isAllocated ? "Task status" : "Allocate work"} className="inline-grid h-9 w-9 place-items-center rounded-lg bg-blue-50 text-blue-600 transition hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-300">{isAllocated ? <Pencil size={17} /> : <UserRoundCheck size={18} />}</button>{(isAllocated || item.status === "New") && <button type="button" onClick={() => onReject(item)} title="Reject Coding & QC task" className="inline-grid h-9 w-9 place-items-center rounded-lg bg-rose-50 text-rose-600 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-200"><X size={17} strokeWidth={2.5} /></button>}</div></td></tr>
 }
 
 function WorkCard({ item, canOperate, isActive, onAllocate, onUpdate, onStart, onEnd, onReject, onDescription, onTimeline }) {
@@ -748,7 +828,7 @@ function Field({ label, children }) {
 const inputClass = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
 const selectClass = "h-10 w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 shadow-sm outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
 
-function AllocationModal({ work, value, developmentStaff, onChange, onClose, onSubmit }) {
+function AllocationModal({ work, value, developmentStaff, projectManagers, onChange, onClose, onSubmit }) {
   const set = (key, nextValue) => onChange((current) => ({ ...current, [key]: nextValue }))
   return <ModalShell title="Allocate development work" subtitle={`${work.id} · ${work.work}`} onClose={onClose} scrollable={false}>
     <form onSubmit={onSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -762,18 +842,27 @@ function AllocationModal({ work, value, developmentStaff, onChange, onClose, onS
           <span><strong className="block text-slate-800">Pending</strong>Initial status</span>
         </div>
 
+        <section className="rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50/80 to-slate-50 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-blue-600 text-white shadow-sm"><CalendarDays size={15} /></span><div><p className="text-xs font-bold text-slate-800">Allocation schedule</p><p className="text-[10px] text-slate-500">Adjust the date before assigning this work.</p></div></div>
+            <label className="block min-w-[190px]"><span className="sr-only">Allocation date</span><input required type="date" value={value.allocationDate} onChange={(event) => set("allocationDate", event.target.value)} className="h-10 w-full cursor-pointer rounded-lg border border-blue-200 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm outline-none transition hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
+          </div>
+        </section>
+
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <Field label="Assigned by"><input readOnly value={value.assignedBy || "-"} className={inputClass} /></Field>
+          <Field label="Project Manager"><select required value={value.projectManager} onChange={(e) => set("projectManager", e.target.value)} className={selectClass} disabled={projectManagers.length === 0}><option value="">{projectManagers.length ? "Select project manager" : "No staff available"}</option>{projectManagers.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
           <Field label="Assigned developer"><select required value={value.assignedDeveloper} onChange={(e) => set("assignedDeveloper", e.target.value)} className={selectClass} disabled={developmentStaff.length === 0}><option value="">{developmentStaff.length ? "Select R&D staff" : "No R&D staff available"}</option>{developmentStaff.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
           <Field label="Priority"><select value={value.priority} onChange={(e) => set("priority", e.target.value)} className={selectClass}>{["High", "Medium", "Low"].map((priority) => <option key={priority}>{priority}</option>)}</select></Field>
           <section className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
             <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-600 text-white shadow-sm"><CalendarDays size={14} /></span><div><p className="text-xs font-bold text-slate-800">Delivery schedule</p><p className="text-[10px] text-slate-500">Set the expected completion date and time.</p></div></div>
+              <div className="flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-600 text-white shadow-sm"><CalendarDays size={14} /></span><div><p className="text-xs font-bold text-slate-800">Delivery schedule</p><p className="text-[10px] text-slate-500">Set the allocation and expected completion schedule.</p></div></div>
               <span className="rounded-full bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-700">12-hour time</span>
             </div>
-            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-3 sm:grid-cols-3">
+              <label className="block min-w-0"><span className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-600"><CalendarDays size={12} className="text-blue-600" /> Allocation date</span><div className="relative"><input required type="date" value={value.allocationDate} onChange={(e) => set("allocationDate", e.target.value)} className="h-10 min-w-0 w-full rounded-lg border border-blue-100 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm outline-none transition hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></div></label>
               <label className="block min-w-0"><span className="mb-1.5 block text-[11px] font-semibold text-slate-600">Target date</span><input type="date" min={toDateInputValue(value.allocationDate)} value={value.expectedCompletionDate} onChange={(e) => set("expectedCompletionDate", e.target.value)} className="h-10 min-w-0 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
-              <div className="min-w-0"><span className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-600"><Clock3 size={12} className="text-blue-600" /> Target time</span><div className="flex h-10 min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100"><label className="min-w-0 flex-1"><span className="sr-only">Expected completion hour</span><select value={value.expectedCompletionHour} onChange={(e) => set("expectedCompletionHour", e.target.value)} className="h-8 w-full min-w-0 bg-transparent px-1 text-center text-sm font-semibold text-slate-800 outline-none"><option value="">HH</option>{Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0")).map((hour) => <option key={hour} value={hour}>{hour}</option>)}</select></label><span className="text-base font-semibold text-slate-300">:</span><label className="min-w-0 flex-1"><span className="sr-only">Expected completion minute</span><select value={value.expectedCompletionMinute} onChange={(e) => set("expectedCompletionMinute", e.target.value)} className="h-8 w-full min-w-0 bg-transparent px-1 text-center text-sm font-semibold text-slate-800 outline-none">{["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"].map((minute) => <option key={minute} value={minute}>{minute}</option>)}</select></label><span className="h-5 w-px bg-slate-200" /><label className="min-w-0 flex-[1.15]"><span className="sr-only">Expected completion period</span><select value={value.expectedCompletionPeriod} onChange={(e) => set("expectedCompletionPeriod", e.target.value)} className="h-8 w-full min-w-0 bg-transparent px-1 text-center text-xs font-bold text-blue-700 outline-none"><option>AM</option><option>PM</option></select></label></div></div>
+              <div className="min-w-0"><span className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-600"><Clock3 size={12} className="text-blue-600" /> Target time</span><div className="flex h-10 min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100"><label className="min-w-0 flex-1"><span className="sr-only">Expected completion hour</span><select value={value.expectedCompletionHour} onChange={(e) => set("expectedCompletionHour", e.target.value)} className="h-8 w-full min-w-0 bg-transparent px-1 text-center text-sm font-semibold text-slate-800 outline-none"><option value="">HH</option>{Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0")).map((hour) => <option key={hour} value={hour}>{hour}</option>)}</select></label><span className="text-base font-semibold text-slate-300">:</span><label className="min-w-0 flex-1"><span className="sr-only">Expected completion minute</span><select value={value.expectedCompletionMinute} onChange={(e) => set("expectedCompletionMinute", e.target.value)} className="h-8 w-full min-w-0 bg-transparent px-1 text-center text-sm font-semibold text-slate-800 outline-none">{Array.from(new Set(["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55", value.expectedCompletionMinute].filter(Boolean))).sort().map((minute) => <option key={minute} value={minute}>{minute}</option>)}</select></label><span className="h-5 w-px bg-slate-200" /><label className="min-w-0 flex-[1.15]"><span className="sr-only">Expected completion period</span><select value={value.expectedCompletionPeriod} onChange={(e) => set("expectedCompletionPeriod", e.target.value)} className="h-8 w-full min-w-0 bg-transparent px-1 text-center text-xs font-bold text-blue-700 outline-none"><option>AM</option><option>PM</option></select></label></div></div>
             </div>
           </section>
         </div>

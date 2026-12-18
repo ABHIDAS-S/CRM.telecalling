@@ -43,9 +43,9 @@ console.log(user.role)
     }
   }
   return (
-    <main className="min-h-full bg-slate-50 p-3 sm:p-4 lg:p-5">
+    <main className="min-h-full bg-[#ADD8E6] p-3 sm:p-4 lg:p-5">
       <div className="mx-auto max-w-7xl">
-        <header className="mb-3 flex flex-col gap-2 rounded-xl border border-slate-100 bg-white px-3 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-4">
+        {/* <header className="mb-3 flex flex-col gap-2 rounded-xl border border-slate-100 bg-white px-3 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-4">
           <div className="flex items-center gap-2.5">
             <span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-600 text-white shadow-sm"><PackagePlus size={18} /></span>
             <div>
@@ -54,7 +54,7 @@ console.log(user.role)
             </div>
           </div>
           <span className="w-fit rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">New product</span>
-        </header>
+        </header> */}
         <ProductAdd process="Registration" handleProductData={handleSubmit} showHeading={false} />
       </div>
     </main>

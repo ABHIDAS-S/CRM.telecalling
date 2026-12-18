@@ -259,8 +259,8 @@ function LicenseDropdown({
 }) {
   console.log(item)
   const itemType = String(item?.productorservicetype || "").toLowerCase()
-  const isMulti = itemType === "additionalservice"
-  const isEnhancedService = itemType === "enhancedservice"
+  const isMulti =
+    itemType === "additionalservice" || itemType === "enhancedservice"
 
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
@@ -398,10 +398,7 @@ function LicenseDropdown({
     }
 
     updateRow({
-      licenseNumber: lic?.licenseNumber || "",
-      ...(isEnhancedService
-        ? { licenseNumbers: [], taggeddata: [] }
-        : {})
+      licenseNumber: lic?.licenseNumber || ""
     })
 
     setSearch(String(lic?.licenseNumber ?? ""))
@@ -573,6 +570,7 @@ function ProductDropdown({
   item,
   process,
   isReadOnly,
+  isZeroAmountLead,
   leadList,
   selectedleadlist,
   setSelectedLeadList,
@@ -754,10 +752,10 @@ function ProductDropdown({
       productorServiceId: prod._id,
       productorServiceName: prod.productName || prod.serviceName,
       itemType: prod.productName ? "Product" : "Service",
-      productPrice: prod.productPrice || 0,
+      productPrice: isZeroAmountLead ? 0 : prod.productPrice || 0,
       productorservicetype: prod?.productorservicetype,
-      hsn: igstRate || 0,
-      netAmount,
+      hsn: isZeroAmountLead ? 0 : igstRate || 0,
+      netAmount: isZeroAmountLead ? 0 : netAmount,
       company_id: branchdata?.[0]?.company_id || "",
       branch_id: branchdata?.[0]?.branch_id || "",
       actualHsn: igstRate,
@@ -1682,6 +1680,25 @@ const LeadMaster = ({
         ? true
         : "Mobile number is required to close the lead"
   })
+
+  const scrollToFirstValidationError = (formErrors) => {
+    const fieldName = Object.keys(formErrors)[0]
+    if (!fieldName) return
+
+    window.requestAnimationFrame(() => {
+      const fieldWrapper = document.querySelector(
+        `[data-validation-field="${fieldName}"]`
+      )
+      const field = fieldWrapper || document.getElementsByName(fieldName)[0]
+      if (!field) return
+
+      field.scrollIntoView({ behavior: "smooth", block: "center" })
+      const focusTarget = field.matches("input, select, textarea, button")
+        ? field
+        : field.querySelector("input, select, textarea, button, [tabindex]")
+      focusTarget?.focus({ preventScroll: true })
+    })
+  }
   const today = new Date().toISOString().split("T")[0]
   console.log(Data?.[0]?.customerName)
   console.log(Data?.[0]?.customerName?._id)
@@ -1906,7 +1923,7 @@ console.log(originalCustomerTableData)
       if (!needsReset) return rows
       return rows.map((row) => ({ ...row, productPrice: 0, hsn: 0, netAmount: 0 }))
     })
-  }, [isZeroAmountLead, setValueMain])
+  }, [isZeroAmountLead, selectedleadlist, setValueMain])
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (
@@ -2958,6 +2975,13 @@ console.log(licenses)
   //   setValueMain("taxableAmount", calculatetaxableAmount())
   // }, [selectedleadlist])
   useEffect(() => {
+    if (isZeroAmountLead) {
+      setValueMain("taxableAmount", 0)
+      setValueMain("taxAmount", 0)
+      setValueMain("netAmount", 0)
+      return
+    }
+
     if (isHydratingExistingLeadRef.current) {
       // Wait for the fetched rows to reach the table. The discount field is
       // set in the same hydration pass and can otherwise run this effect
@@ -2986,7 +3010,7 @@ console.log(licenses)
     setValueMain("taxAmount", (taxAmount * discountFactor).toFixed(2))
     console.log(selectedleadlist)
     setValueMain("netAmount", discountedNetAmount.toFixed(2))
-  }, [selectedleadlist, discountAmount])
+  }, [selectedleadlist, discountAmount, isZeroAmountLead])
 
   useEffect(() => {
     console.log("hhh")
@@ -3210,14 +3234,24 @@ console.log(licenses)
   const handleOpenmodal = (text = null) => {
     console.log(selectedCustomer)
     console.log(text)
-    if (text) {
+    const isNewCustomer = Boolean(text) || (process === "Registration" && !Data)
+
+    if (isNewCustomer) {
+      // Lead registration must never copy the currently selected customer's
+      // data into a new-customer form. Editing an existing lead keeps the
+      // current customer details for the Update Customer workflow.
+      resetModal()
+      setSelectedCountry(null)
+      setSelectedState(null)
       setchecknewcustomer(true)
+    } else {
+      setchecknewcustomer(false)
     }
     console.log("h")
     setModalOpen(true)
     clearMainerrors()
     console.log(Data)
-    if (Data && Data.length && text === null) {
+    if (Data && Data.length && !isNewCustomer) {
       console.log("hhh")
       setValueModal("customerName", selectedCustomer?.customerName)
       setValueModal("customerid", selectedCustomer?._id)
@@ -3804,6 +3838,17 @@ console.log(licenses)
   }
 
   const handlePriceChange = (index, newPrice) => {
+    if (isZeroAmountLead) {
+      setSelectedLeadList((prevList) =>
+        prevList.map((product, i) =>
+          i === index
+            ? { ...product, productPrice: 0, hsn: 0, netAmount: 0 }
+            : product
+        )
+      )
+      return
+    }
+
     setSelectedLeadList((prevList) =>
       prevList.map((product, i) => {
         if (i !== index) return product
@@ -3830,6 +3875,17 @@ console.log(licenses)
   }
 
   const handleHsnChange = (index, newHsn) => {
+    if (isZeroAmountLead) {
+      setSelectedLeadList((prevList) =>
+        prevList.map((product, i) =>
+          i === index
+            ? { ...product, productPrice: 0, hsn: 0, netAmount: 0 }
+            : product
+        )
+      )
+      return
+    }
+
     setSelectedLeadList((prevList) =>
       prevList.map((product, i) => {
         if (i !== index) return product
@@ -4158,6 +4214,7 @@ console.log(licenses)
   console.log(haveprimaryProduct)
   console.log(selectedleadlist)
   const validateSelectedLeadList = (selectedleadlist = []) => {
+    const requiresPositiveAmounts = !isZeroAmountLead
     const hasAdditionalService = selectedleadlist.some(
       (row) =>
         String(row?.productorservicetype || "").toLowerCase() ===
@@ -4216,12 +4273,12 @@ console.log(licenses)
         if (!row?.softwareTrade) {
           return `SoftwareTrade is required for ${row?.productName || row?.productorServiceName}`
         }
-        if (!(productPrice > 0)) {
+        if (requiresPositiveAmounts && !(productPrice > 0)) {
           console.log("hhh")
           return `Product price must be greater than 0 for ${row?.productName || row?.productorServiceName}`
         }
 
-        if (!(netAmount > 0)) {
+        if (requiresPositiveAmounts && !(netAmount > 0)) {
           return `Net amount is required for ${row?.productName || row?.productorServiceName}`
         }
       }
@@ -4239,12 +4296,12 @@ console.log(licenses)
         const hasAnyLicense = !!outerLicense || hasTaggedLicense
         console.log(!hasAdditionalService)
         console.log(!hasAdditionalService && !(productPrice > 0))
-        if (!hasAdditionalService && !(productPrice > 0)) {
+        if (requiresPositiveAmounts && !hasAdditionalService && !(productPrice > 0)) {
           console.log("jjjj")
           return `Product price must be greater than 0 for ${row?.productName}`
         }
 
-        if (!hasAdditionalService && !(netAmount > 0)) {
+        if (requiresPositiveAmounts && !hasAdditionalService && !(netAmount > 0)) {
           return `Net amount is required for  ${row?.productName || row?.productorServiceName}`
         }
         console.log(taggeddata)
@@ -4269,13 +4326,17 @@ console.log(licenses)
             //   console.log("hh")
             //   return `Lead amount is required for ${row?.productName || row?.productorServiceName} ${tag?.licensenumber},not less than 0`
             // }
-            if (Number(productAmount) <= 0 && !hasPrimaryProductInLead) {
+            if (
+              requiresPositiveAmounts &&
+              Number(productAmount) <= 0 &&
+              !hasPrimaryProductInLead
+            ) {
               console.log("hh")
               return `Lead amount is required for ${
                 row?.productName || row?.productorServiceName
               } (${tag?.licensenumber}). It must be greater than 0.`
             }
-            if (Number(nextDueAmount) <= 0) {
+            if (requiresPositiveAmounts && Number(nextDueAmount) <= 0) {
               console.log("hh")
               return `NextDueAmount is required for ${
                 row?.productName || row?.productorServiceName
@@ -4315,6 +4376,21 @@ console.log(licenses)
           return `Additional service ${row?.productName || row?.productorServiceName} must have a license number or tagged license`
         }
       }
+
+      if (type === "enhancedservice") {
+        const hasTaggedLicense = [
+          ...(Array.isArray(row?.licenseNumbers) ? row.licenseNumbers : []),
+          ...(Array.isArray(row?.taggeddata) ? row.taggeddata : []),
+          { licenseNumber: row?.licenseNumber ?? row?.licensenumber }
+        ].some((tag) =>
+          String(tag?.licensenumber || tag?.licenseNumber || "").trim()
+        )
+
+        if (!hasTaggedLicense) {
+          return `Tagged license number is required for ${row?.productName || row?.productorServiceName}`
+        }
+      }
+
     }
 
     const primaryProducts = selectedleadlist.filter(
@@ -4429,8 +4505,11 @@ console.log(licenses)
       }
     }
 
+    // Enhanced services use the same lead-level discount distribution as
+    // primary products and additional services. They differ only in that
+    // closing does not copy them into Customer Master.
     const discountableRows = copiedRows.filter(
-      (row) => typeOf(row) !== "enhancedservice" && Number(row?.netAmount) > 0
+      (row) => Number(row?.netAmount) > 0
     )
     const gross = roundAmount(
       discountableRows.reduce((sum, row) => sum + (Number(row?.netAmount) || 0), 0)
@@ -4439,7 +4518,7 @@ console.log(licenses)
     let rowIndex = 0
 
     return copiedRows.map((row) => {
-      if (typeOf(row) === "enhancedservice" || Number(row?.netAmount) <= 0 || gross <= 0) {
+      if (Number(row?.netAmount) <= 0 || gross <= 0) {
         return row
       }
       const originalNetAmount = roundAmount(row.netAmount)
@@ -4947,6 +5026,38 @@ console.log(licenses)
               }
             })
       } else if (response.status === 200) {
+        const createdCustomer = response.data?.customer
+
+        if (process === "Registration" && createdCustomer?._id) {
+          const createdCustomerOption = {
+            ...createdCustomer,
+            value: String(createdCustomer._id),
+            label: createdCustomer.customerName || "New customer",
+            optionId: `${createdCustomer._id}-new`,
+            mobile: createdCustomer.mobile || "",
+            email: createdCustomer.email || "",
+            license: "",
+            productName: "",
+            searchText: [createdCustomer.customerName, createdCustomer.mobile]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase()
+          }
+
+          // Keep the selection visible immediately, before the customer-list
+          // refresh completes, then use the normal selection path to fill the
+          // lead form's linked fields.
+          setCustomerOptions((current) => [
+            ...(current || []).filter(
+              (option) => String(option.value) !== String(createdCustomer._id)
+            ),
+            createdCustomerOption
+          ])
+          handleSelectedCustomer(createdCustomerOption)
+          setValueMain("customerName", String(createdCustomer._id), {
+            shouldValidate: true
+          })
+        }
         refreshHook()
         setModalLoader(false)
         resetModal()
@@ -5439,7 +5550,7 @@ console.log(licenses)
           {licenseloading && <FullScreenLoader text="Checking..." />}
 
           <form
-            onSubmit={handleSubmitMain(onSubmit)}
+            onSubmit={handleSubmitMain(onSubmit, scrollToFirstValidationError)}
             className="bg-white p-4"
             style={{ fontFamily: "'Segoe UI', sans-serif" }}
           >
@@ -5787,7 +5898,7 @@ convertexcel
                       </p>
                     )}
                   </div>
-                  <div>
+                  <div data-validation-field="source">
                     <label className="block text-xs font-semibold text-gray-600 mb-1">
                       Source of Lead
                     </label>
@@ -5825,19 +5936,24 @@ convertexcel
                       name="partnerSelection"
                       control={controlMain}
                       render={({ field }) => (
-                        <ModernMenuSelect
-                          value={field.value || ""}
-                          onChange={field.onChange}
+                        <Select
+                          value={partnerCustomerOptions
+                            .map((partnerCustomer) => ({
+                              value: partnerCustomer.value,
+                              label: `${partnerCustomer.label}${partnerCustomer.mobile ? ` - ${partnerCustomer.mobile}` : ""}`
+                            }))
+                            .find((option) => option.value === field.value) || null}
+                          onChange={(option) => field.onChange(option?.value || "")}
                           isDisabled={isReadOnly}
-                          placeholder="Select partner"
+                          isSearchable
+                          placeholder="Search or select partner"
                           options={partnerCustomerOptions.map((partnerCustomer) => ({
                             value: partnerCustomer.value,
-                            label: `${partnerCustomer.label}${
-                              partnerCustomer.mobile
-                                ? ` - ${partnerCustomer.mobile}`
-                                : ""
-                            }`
+                            label: `${partnerCustomer.label}${partnerCustomer.mobile ? ` - ${partnerCustomer.mobile}` : ""}`
                           }))}
+                          styles={modernMenuSelectStyles}
+                          menuPortalTarget={typeof document === "undefined" ? null : document.body}
+                          noOptionsMessage={() => "No matching partner found"}
                         />
                       )}
                     />
@@ -5868,7 +5984,7 @@ convertexcel
                     </div>
                   )}
                   {process === "Registration" && showInput && isZeroAmountLead && (
-                    <div>
+                    <div data-validation-field="zeroAmountTask">
                       <label className="block text-xs font-semibold text-gray-600 mb-1">
                         Direct task allocation <span className="text-red-500">*</span>
                       </label>
@@ -5942,7 +6058,7 @@ convertexcel
 
                 {process === "Registration" && selfAllocation && showInput && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
+                    <div data-validation-field="allocationType">
                       <label className="block text-xs font-semibold text-gray-600 mb-1">
                         Allocation Type
                       </label>
@@ -6056,20 +6172,21 @@ convertexcel
                         ).toLowerCase()
                         const showLicenseDropdown =
                           itemType === "additionalservice" ||
-                          (process === "closing" &&
-                            itemType === "enhancedservice")
+                          itemType === "enhancedservice"
                         console.log("jjj")
                         console.log(showLicenseDropdown)
-                        // Amount and tax can be adjusted in editable lead flows.
-                        // Read-only views remain protected.
-                        const isAmountLocked = isReadOnly
-                        console.log(isAmountLocked)
-                        console.log(isReadOnly)
-                        const isTaxLocked = isReadOnly
-                        console.log(isReadOnly)
-                        console.log(isAmountLocked)
-                        const a = isRowPriceLocked(item)
-                        console.log(a)
+                        // In closing flow, an additional service inherits the
+                        // primary product's pricing. Its amount and tax must
+                        // not be edited independently.
+                        const isAdditionalService = itemType === "additionalservice"
+                        const lockAdditionalServicePricing =
+                          isClosingFlow &&
+                          hasPrimaryProductInLead &&
+                          isAdditionalService
+                        const isAmountLocked =
+                          isReadOnly || lockAdditionalServicePricing || isZeroAmountLead
+                        const isTaxLocked =
+                          isReadOnly || lockAdditionalServicePricing || isZeroAmountLead
                         const isPrimaryProduct =
                           String(
                             item?.productorservicetype || ""
@@ -6097,6 +6214,7 @@ convertexcel
                                 item={item}
                                 process={process}
                                 isReadOnly={isReadOnly}
+                                isZeroAmountLead={isZeroAmountLead}
                                 leadList={leadList}
                                 selectedleadlist={selectedleadlist}
                                 setSelectedLeadList={setSelectedLeadList}
@@ -6549,7 +6667,7 @@ convertexcel
 
           {popupOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm px-4">
-              <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+              <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
                 <div className="p-6">
                   <div className="flex items-start gap-4">
                     <div className="flex h-12 w-12 items-center justify-center rounded-full bg-orange-100 text-orange-600 shadow-sm">
@@ -6581,24 +6699,50 @@ convertexcel
 
                       {existingOpenLeads.length > 0 && (
                         <div className="mt-4 overflow-hidden rounded-xl border border-amber-100 bg-amber-50/50">
-                          <div className="grid grid-cols-[110px_minmax(0,1fr)_auto] gap-3 border-b border-amber-100 bg-amber-100/70 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-amber-900">
+                          <div className="grid grid-cols-[72px_minmax(0,1.1fr)_minmax(0,1.15fr)_82px_76px] gap-2 border-b border-amber-100 bg-amber-100/70 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-amber-900">
                             <span>Lead ID</span>
                             <span>Product</span>
-                            <span>Amount</span>
+                            <span>Lead By</span>
+                            <span className="text-center">Lead Date</span>
+                            <span className="text-right">Amount</span>
                           </div>
-                          <div className="max-h-48 overflow-y-auto divide-y divide-amber-100">
+                          <div className="divide-y divide-amber-100">
                             {existingOpenLeads.map((lead, index) => (
                               <div
                                 key={`${lead.leadId || "lead"}-${index}`}
-                                className="grid grid-cols-[110px_minmax(0,1fr)_auto] gap-3 px-3 py-2.5 text-sm text-slate-700"
+                                className="grid grid-cols-[72px_minmax(0,1.1fr)_minmax(0,1.15fr)_82px_76px] gap-2 px-3 py-2.5 text-sm text-slate-700"
                               >
                                 <span className="font-semibold text-slate-900">
                                   {lead.leadId || "-"}
                                 </span>
-                                <span className="truncate" title={(lead.products || []).join(", ")}>
-                                  {(lead.products || []).join(", ") || "-"}
+                                <span className="group relative min-w-0">
+                                  <span className="block truncate">
+                                    {(lead.products || []).join(", ") || "-"}
+                                  </span>
+                                  <span
+                                    role="tooltip"
+                                    className="pointer-events-none invisible absolute left-0 top-full z-30 mt-2 max-w-64 rounded-lg bg-black px-2.5 py-1.5 text-xs font-medium leading-5 text-white opacity-0 shadow-xl transition-all duration-150 group-hover:visible group-hover:opacity-100"
+                                  >
+                                    {(lead.products || []).join(", ") || "-"}
+                                  </span>
                                 </span>
-                                <span className="whitespace-nowrap font-semibold text-emerald-700">
+                                <span className="group relative min-w-0">
+                                  <span className="block truncate">
+                                    {lead.leadBy || "-"}
+                                  </span>
+                                  <span
+                                    role="tooltip"
+                                    className="pointer-events-none invisible absolute left-0 top-full z-30 mt-2 max-w-52 rounded-lg bg-black px-2.5 py-1.5 text-xs font-medium leading-5 text-white opacity-0 shadow-xl transition-all duration-150 group-hover:visible group-hover:opacity-100"
+                                  >
+                                    {lead.leadBy || "-"}
+                                  </span>
+                                </span>
+                                <span className="whitespace-nowrap text-center text-xs text-slate-600">
+                                  {lead.leadDate
+                                    ? new Date(lead.leadDate).toLocaleDateString("en-GB")
+                                    : "-"}
+                                </span>
+                                <span className="whitespace-nowrap text-right font-semibold text-emerald-700">
                                   ₹ {Number(lead.amount || 0).toLocaleString("en-IN")}
                                 </span>
                               </div>

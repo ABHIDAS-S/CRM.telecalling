@@ -4,6 +4,7 @@ import { BarLoader } from "../../components/loader/BarLoader"
 import PopUp from "../common/PopUp"
 import { toast } from "react-toastify"
 import UseFetch from "../../hooks/useFetch"
+import { Country, State } from "country-state-city"
 /* ─── helpers ─── */
 const safeNumber = (v) => {
   const n = parseFloat(v)
@@ -13,6 +14,23 @@ const safeNumber = (v) => {
 const todayString = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
+
+const normalizeCountryName = (value) => {
+  const savedValue = String(value || "")
+  return Country.getAllCountries().find(
+    (country) => country.name === savedValue || country.isoCode === savedValue
+  )?.name || savedValue
+}
+
+const normalizeStateName = (countryValue, stateValue) => {
+  const savedValue = String(stateValue || "")
+  const countryCode = Country.getAllCountries().find(
+    (country) => country.name === countryValue || country.isoCode === countryValue
+  )?.isoCode
+  return State.getStatesOfCountry(countryCode || "").find(
+    (state) => state.name === savedValue || state.isoCode === savedValue
+  )?.name || savedValue
 }
 
 const CAMET_BRANCH_ID = "66ffb2fb39904d78447cfaec"
@@ -188,6 +206,14 @@ function SectionTitle({ children }) {
   )
 }
 
+function RequiredMark() {
+  return (
+    <span style={{ color: "#dc2626", fontWeight: 800, fontSize: 13, marginLeft: 2 }}>
+      *
+    </span>
+  )
+}
+
 function Field({ label, error, children }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
@@ -252,7 +278,7 @@ function ModernSelect({
       style={{
         position: "relative",
         minWidth: 0,
-        zIndex: isOpen ? 50 : "auto"
+        zIndex: isOpen ? 100 : "auto"
       }}
     >
       <button
@@ -297,7 +323,7 @@ function ModernSelect({
           role="listbox"
           style={{
             position: "absolute",
-            zIndex: 40,
+            zIndex: 100,
             top: menuPlacement === "bottom" ? "calc(100% + 5px)" : "auto",
             bottom: menuPlacement === "top" ? "calc(100% + 5px)" : "auto",
             left: 0,
@@ -513,7 +539,8 @@ export function CollectionupdateModal({
     registrationType: "",
     registrationNo: "",
     customerName: "",
-    address: "",
+    address1: "",
+    address2: "",
     mobile: "",
     email: "",
     pin: "",
@@ -529,6 +556,20 @@ export function CollectionupdateModal({
     data?.leadBranch?._id ?? data?.leadBranch ?? data?.branch_id?._id ?? data?.branch_id ?? ""
   )
   const paymentModeOptions = PAYMENT_MODES_BY_BRANCH[leadBranchId] || []
+  const countryOptions = Country.getAllCountries().map((country) => ({
+    value: country.name,
+    label: country.name
+  }))
+  const selectedCountryCode = Country.getAllCountries().find(
+    (country) =>
+      country.name === formData.country || country.isoCode === formData.country
+  )?.isoCode
+  const stateOptions = selectedCountryCode
+    ? State.getStatesOfCountry(selectedCountryCode).map((state) => ({
+        value: state.name,
+        label: state.name
+      }))
+    : []
   const base = {
     width: "100%",
     padding: "5px 9px",
@@ -562,6 +603,9 @@ export function CollectionupdateModal({
   useEffect(() => {
     if (!data) return
 
+    const country = normalizeCountryName(data.customerName?.country)
+    const state = normalizeStateName(country, data.customerName?.state)
+
     setFormData((prev) => ({
       ...prev,
       customerId: data?.customerName?._id ?? "",
@@ -569,18 +613,22 @@ export function CollectionupdateModal({
       paymentMode: editData?.paymentMode ?? "",
       totalpaidAmountBefore: data?.totalPaidAmount,
       registrationType: data.customerName?.registrationType ?? "",
-      registrationNo: data.customerName?.registrationNo ?? "",
+      registrationNo:
+        data.customerName?.gstNo ?? data.customerName?.registrationNo ?? "",
       customerName: data.customerName?.customerName ?? "",
-      address: data.customerName?.address1 ?? "",
-      mobile: data.mobile ?? "",
-      email: data.email ?? "",
+      address1: data.customerName?.address1 ?? "",
+      address2: data.customerName?.address2 ?? "",
+      mobile: data.customerName?.mobile ?? data.mobile ?? "",
+      email: data.customerName?.email ?? data.email ?? "",
       pin: data.customerName?.pincode ?? "",
-      country: data.customerName?.country ?? "",
-      state: data.customerName?.state ?? "",
+      country,
+      state,
       city: data.customerName?.city ?? "",
       partnerSelection:
         editData?.partnerSelection?._id ??
         editData?.partnerSelection ??
+        data.customerName?.partnerSelection?._id ??
+        data.customerName?.partnerSelection ??
         "",
       receivedBy: loggedUser?._id,
       receivedModel: loggedUser?.role === "Admin" ? "Admin" : "Staff"
@@ -782,7 +830,11 @@ export function CollectionupdateModal({
 
   const handleChange = (e) => {
     const { name, value } = e.target
-    setFormData((prev) => ({ ...prev, [name]: value }))
+    setFormData((prev) =>
+      name === "country"
+        ? { ...prev, country: value, state: "" }
+        : { ...prev, [name]: value }
+    )
 
     if (name === "email") {
       setError((p) => ({
@@ -825,6 +877,29 @@ export function CollectionupdateModal({
       return
     }
 
+    const validationErrors = {}
+    if (!formData.address1?.trim()) validationErrors.address1 = "Address 1 is required"
+    if (!formData.email?.trim()) validationErrors.email = "Email is required"
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+      validationErrors.email = "Invalid email"
+    }
+    if (!formData.country) validationErrors.country = "Country is required"
+    if (!formData.state) validationErrors.state = "State is required"
+    if (!formData.registrationType) {
+      validationErrors.registrationType = "Select GST registration"
+    }
+    if (
+      String(formData.registrationType).toLowerCase() === "regular" &&
+      !formData.registrationNo?.trim()
+    ) {
+      validationErrors.registrationNo = "GST number is required"
+    }
+    if (Object.keys(validationErrors).length) {
+      setError((previous) => ({ ...previous, ...validationErrors }))
+      toast.warning("Complete the required customer details")
+      return
+    }
+
     console.log("hhh")
     const payload = {
       leadId: data?.leadId,
@@ -841,6 +916,8 @@ export function CollectionupdateModal({
       totalNetAmount: totalNet,
       totalReceivedAmount: totalReceived,
       paymentMode: formData.paymentMode,
+      // Keep the selected associate available to every collection-save flow.
+      partnerSelection: formData.partnerSelection || null,
       updatedBy: loggedUser?._id
     }
     console.log(payload)
@@ -853,7 +930,7 @@ export function CollectionupdateModal({
     if (res?.status === 200) closemodal(false)
   }
 
-  const isRegular = formData.registrationType === "regular"
+  const isRegular = String(formData.registrationType).toLowerCase() === "regular"
   const balColor =
     totalBalance > 0 ? "#b45309" : totalBalance < 0 ? "#be123c" : "#166534"
   const toSafeUpper = (value) =>
@@ -1019,7 +1096,7 @@ export function CollectionupdateModal({
             gridTemplateColumns: "minmax(0,1fr) minmax(230px,260px) minmax(0,1fr)",
             gap: 8,
             padding: 10,
-            overflow: "hidden",
+            overflow: "visible",
             minHeight: 0,
             alignItems: "start",
             alignContent: "start"
@@ -1036,8 +1113,9 @@ export function CollectionupdateModal({
               display: "flex",
               flexDirection: "column",
               gap: 7,
-              overflow: "hidden",
-              minWidth: 0
+              overflow: "visible",
+              minWidth: 0,
+              position: "relative"
             }}
           >
             <SectionTitle>Customer Information</SectionTitle>
@@ -1049,10 +1127,20 @@ export function CollectionupdateModal({
                 style={readonly}
               />
             </Field>
-            <Field label="Address">
+            <Field label={<>Address 1<RequiredMark /></>} error={error.address1}>
               <input
-                name="address"
-                value={formData.address}
+                name="address1"
+                value={formData.address1}
+                onChange={handleChange}
+                style={base}
+                onFocus={focusOn}
+                onBlur={focusOff}
+              />
+            </Field>
+            <Field label="Address 2">
+              <input
+                name="address2"
+                value={formData.address2}
                 onChange={handleChange}
                 style={base}
                 onFocus={focusOn}
@@ -1077,7 +1165,7 @@ export function CollectionupdateModal({
                   onBlur={focusOff}
                 />
               </Field>
-              <Field label="Email" error={error.email}>
+              <Field label={<>Email<RequiredMark /></>} error={error.email}>
                 <input
                   name="email"
                   value={formData.email}
@@ -1106,14 +1194,17 @@ export function CollectionupdateModal({
                   onBlur={focusOff}
                 />
               </Field>
-              <Field label="Country">
-                <input
+              <Field label={<>Country<RequiredMark /></>} error={error.country}>
+                <ModernSelect
                   name="country"
                   value={formData.country}
                   onChange={handleChange}
-                  style={base}
-                  onFocus={focusOn}
-                  onBlur={focusOff}
+                  placeholder="Select country"
+                  searchable
+                  options={[
+                    { value: "", label: "Select country" },
+                    ...countryOptions
+                  ]}
                 />
               </Field>
             </div>
@@ -1125,14 +1216,18 @@ export function CollectionupdateModal({
                 gap: 7
               }}
             >
-              <Field label="State">
-                <input
+              <Field label={<>State<RequiredMark /></>} error={error.state}>
+                <ModernSelect
                   name="state"
                   value={formData.state}
                   onChange={handleChange}
-                  style={base}
-                  onFocus={focusOn}
-                  onBlur={focusOff}
+                  placeholder={selectedCountryCode ? "Select state" : "Select country first"}
+                  disabled={!selectedCountryCode}
+                  searchable
+                  options={[
+                    { value: "", label: "Select state" },
+                    ...stateOptions
+                  ]}
                 />
               </Field>
               <Field label="City">
@@ -1154,7 +1249,7 @@ export function CollectionupdateModal({
                 gap: 7
               }}
             >
-              <Field label="Reg. Type">
+              <Field label={<>GST Registration<RequiredMark /></>} error={error.registrationType}>
                 <ModernSelect
                   name="registrationType"
                   value={formData.registrationType}
@@ -1168,7 +1263,10 @@ export function CollectionupdateModal({
                   ]}
                 />
               </Field>
-              <Field label="Reg. No">
+              <Field
+                label={<>GST No.{isRegular && <RequiredMark />}</>}
+                error={error.registrationNo}
+              >
                 <input
                   name="registrationNo"
                   value={formData.registrationNo}
@@ -1197,8 +1295,7 @@ export function CollectionupdateModal({
               flexDirection: "column",
               gap: 5,
               minWidth: 0,
-              position: "relative",
-              zIndex: 2
+              position: "relative"
             }}
           >
             <SectionTitle>Details</SectionTitle>

@@ -24,9 +24,21 @@ import {
 } from "lucide-react"
 import { PerformanceModal } from "../../../components/primaryUser/PerformanceModal"
 import { StaticSidebar } from "../../../components/primaryUser/StaticSidebar"
+import AdminHeader from "../../../header/AdminHeader"
+import StaffHeader from "../../../header/StaffHeader"
+
+const TruncatedText = ({ children, className = "" }) => (
+  <span className={`group relative block min-w-0 truncate ${className}`} title={children}>
+    {children}
+    <span className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-max max-w-xs rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-white opacity-0 shadow-xl transition-all duration-150 group-hover:-translate-y-0.5 group-hover:opacity-100">
+      {children}
+    </span>
+  </span>
+)
 
 const TaskAnalysisTable = () => {
   const { label } = useParams()
+  const now = new Date()
   const [netAmount, setnetAmount] = useState(0)
   const [selectedLeadId, setselectedLeadId] = useState(null)
   const [selectedCompanyBranch, setSelectedCompanyBranch] = useState(null)
@@ -38,35 +50,30 @@ const TaskAnalysisTable = () => {
   const [selectedUserName, setselecteduserName] = useState(null)
   const [selectedCategory, setselectedCategory] = useState(null)
   const [selectedDatapopup, setselectedDataPopup] = useState({})
-const now=new Date()
   const [selectedYear, setSelectedYear] = useState(String(now.getFullYear()))
+  const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1)
   const [activeUserId, setActiveUserId] = useState(null)
   const [periodMode, setperiodMode] = useState("all")
   const [targetData, settargetData] = useState([])
-  console.log(targetData)
   const [openModal, setOpenModal] = useState(false)
   const [productlist, setproductList] = useState([])
   const [achievedproducts, setacheivedProducts] = useState([])
   const [selectedPeriod, setselectedPeriod] = useState("")
-  const [tooltip, setTooltip] = useState(null)
   const { data: branches } = UseFetch("/branch/getBranch")
   const [loggedUserBranches, setLoggeduserBranches] = useState([])
   const { data: taskAnalysisLeads, loading } = UseFetch(
     loggedUser &&
       selectedCompanyBranch &&
-      `/lead/gettaskAnalysisDetails?selectedBranch=${selectedCompanyBranch}&taskName=${encodeURIComponent(label)}`
+      `/lead/gettaskAnalysisDetails?selectedBranch=${selectedCompanyBranch}&taskName=${encodeURIComponent(label)}`,
+    { cacheTime: 60000 }
   )
   const { data: branchProduct } = UseFetch(
-    `/product/getallbranchProduct?branch=${selectedCompanyBranch}`
+    selectedCompanyBranch && `/product/getallbranchProduct?branch=${selectedCompanyBranch}`,
+    { cacheTime: 60000 }
   )
-  console.log(selectedCompanyBranch)
-  console.log(loading)
-  console.log(selectedData)
-  console.log(taskAnalysisLeads)
   const location = useLocation()
   const { branchid } = location.state || {}
   const navigate = useNavigate()
-  console.log("hhhhh")
   useEffect(() => {
     const userData = localStorage.getItem("user")
     const user = JSON.parse(userData)
@@ -74,7 +81,6 @@ const now=new Date()
   }, [])
  useEffect(() => {
     if (selectedCategory) {
-      console.log("jj")
       const Datas = targetData?.userWiseResults
 
       const filteredList = branchProduct
@@ -87,21 +93,12 @@ const now=new Date()
             ) || String(item.category_id) === String(selectedCategory?.Id)
         )
         .map((item) => item.productName || item.serviceName)
-      console.log(filteredList)
       setproductList(filteredList)
-      console.log("J")
-      console.log(targetData)
      
-      console.log("hhh")
-
-      console.log(Datas)
-      console.log("hhhh")
 
       const filteredselectedCategory = Datas.flatMap(
         (user) => user.categories || []
       ).filter((item) => item.categoryId === selectedCategory?.Id)
-console.log(filteredselectedCategory)
-      console.log("Hh")
       const summary = filteredselectedCategory.reduce(
         (acc, cur) => {
           acc.target += Number(cur.target || 0)
@@ -111,12 +108,8 @@ console.log(filteredselectedCategory)
         },
         { target: 0, achieved: 0, balance: 0 }
       )
-      console.log("hhh")
       setselectedDataPopup(summary)
-      console.log(filteredselectedCategory && filteredselectedCategory.length)
       if (filteredselectedCategory && filteredselectedCategory.length) {
-console.log("hh")
-console.log(filteredselectedCategory)
         setacheivedProducts((prev) => [
           ...prev,
           ...filteredselectedCategory.flatMap((item) =>
@@ -160,11 +153,6 @@ console.log(filteredselectedCategory)
 
   useEffect(() => {
     if (taskAnalysisLeads && taskAnalysisLeads.length > 0) {
-      console.log(taskAnalysisLeads)
-      const a = taskAnalysisLeads.map((item) => item.leadId)
-      console.log(a)
-      console.log(taskAnalysisLeads.length)
-      console.log(label)
       const filteredLeads = taskAnalysisLeads
       const groupedLeads = {}
       let grandTotal = 0 //to hold total across all
@@ -185,9 +173,6 @@ console.log(filteredselectedCategory)
   }, [taskAnalysisLeads])
   const handleMoreClick = (id, name) => {
     const Datas = targetData?.userWiseResults
-    console.log(id)
-    console.log(name)
-    console.log("hh")
     const filteredList = branchProduct
       .filter(
         (item) =>
@@ -196,12 +181,8 @@ console.log(filteredselectedCategory)
           ) || String(item.category_id) === String(id)
       )
       .map((item) => item.productName || item.serviceName)
-    console.log(filteredList)
     setproductList(filteredList)
     setselectedCategory({ Id: id, categoryName: name })
-    console.log("J")
-    console.log(targetData)
-    console.log(loggedUser?._id)
    
     // const filteredselectedCategory =
     //   filteredloggedUserItem[0].categories.filter(
@@ -210,7 +191,6 @@ console.log(filteredselectedCategory)
     const filteredselectedCategory = Datas.flatMap(
       (user) => user.categories || []
     ).filter((item) => item.categoryId === id)
-    console.log("Hh")
     const summary = filteredselectedCategory.reduce(
       (acc, cur) => {
         acc.target += Number(cur.target || 0)
@@ -220,9 +200,7 @@ console.log(filteredselectedCategory)
       },
       { target: 0, achieved: 0, balance: 0 }
     )
-    console.log("hhh")
     setselectedDataPopup(summary)
-    console.log(filteredselectedCategory && filteredselectedCategory.length)
     if (filteredselectedCategory && filteredselectedCategory.length) {
       setacheivedProducts((prev) => [
         ...prev,
@@ -239,7 +217,6 @@ console.log(filteredselectedCategory)
     setOpenModal(true)
   }
   const handleSelectedUser = (category, userId, userName) => {
-console.log("Hhh")
 setActiveUserId(userId)
     setselecteduserName(userName)
     setselectedCategory({
@@ -262,7 +239,6 @@ setActiveUserId(userId)
       },
       { target: 0, achieved: 0, balance: 0 }
     )
-console.log("hh")
     setselectedDataPopup(summary)
     if (filteredselectedCategory && filteredselectedCategory.length) {
       // setacheivedProducts(
@@ -271,7 +247,6 @@ console.log("hh")
       //     amount: product.achieved
       //   })) || []
       // )
-console.log("HHH")
  setacheivedProducts(
         filteredselectedCategory.flatMap((item) =>
           (item.products || []).map((product) => ({
@@ -293,21 +268,7 @@ console.log("HHH")
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
     return diffDays
   }
-  const TruncatedText = ({ children }) => {
-    const text = children == null || children === "" ? "—" : String(children)
-    return (
-      <span
-        className="block min-w-0 truncate"
-        onMouseEnter={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect()
-          setTooltip({ text, x: rect.left + rect.width / 2, y: rect.top })
-        }}
-        onMouseLeave={() => setTooltip(null)}
-      >
-        {text}
-      </span>
-    )
-  }
+  const totalLeadCount = Object.values(tableData).reduce((total, leads) => total + leads.length, 0)
   return (
     <div className=" h-full bg-[#ADD8E6]">
       <div className="flex h-full flex-row">
@@ -321,6 +282,13 @@ console.log("HHH")
           setselectedPeriod={setselectedPeriod}
         />
         <div className="flex flex-1 flex-col overflow-hidden ">
+          <header className="bg-[#ADD8E6]">
+            {loggedUser?.role?.toLowerCase() === "admin" ? (
+              <AdminHeader hide={true} />
+            ) : (
+              <StaffHeader hide={true} />
+            )}
+          </header>
           {loading && (
             <div className="w-full h-1 bg-blue-500 animate-pulse"></div>
           )}
@@ -360,6 +328,11 @@ console.log("HHH")
 
               {/* Right Section: Total Amount */}
               <div className="flex items-center gap-2 sm:gap-3">
+                <div className="flex items-center gap-1.5 rounded-md bg-blue-50 px-2.5 py-1.5 text-blue-700">
+                  <BarChart3 className="h-4 w-4" aria-hidden="true" />
+                  <span className="text-xs font-semibold uppercase tracking-wide">Leads</span>
+                  <span className="text-base font-bold tabular-nums">{totalLeadCount}</span>
+                </div>
                 {/* Branch Selector */}
                 <div className="relative">
                   <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
@@ -385,7 +358,8 @@ console.log("HHH")
                   <span className="text-xs sm:text-sm font-medium text-gray-600 uppercase tracking-wide">
                     Total:
                   </span>
-                  <span className="text-lg sm:text-xl font-bold bg-gradient-to-r from-green-600 to-emerald-600 bg-clip-text text-transparent">
+                  <span className="inline-flex items-center gap-1 text-lg sm:text-xl font-bold bg-gradient-to-r from-green-600 to-emerald-600 bg-clip-text text-transparent">
+                    <IndianRupee className="h-4 w-4 text-green-600" aria-hidden="true" />
                     {netAmount}
                   </span>
                 </div>
@@ -457,7 +431,7 @@ console.log("HHH")
                                     }`}
                                     style={{ lineHeight: "1.5em" }}
                                   >
-                                    <TruncatedText>{item?.customerName?.customerName?.toUpperCase()}</TruncatedText>
+                                    <TruncatedText className="max-w-[180px] uppercase">{item?.customerName?.customerName || "—"}</TruncatedText>
                                   </td>
                                   <td className="px-4 text-black">
                                     <TruncatedText>{item?.mobile}</TruncatedText>
@@ -508,10 +482,10 @@ console.log("HHH")
                                   <td className="px-4 border border-b-0 border-t-0 border-gray-400 text-black">
                                     {index + 1}
                                   </td>
-                                  <td className="px-4 font-semibold text-slate-800">LeadDate</td>
-                                  <td className="px-4 font-semibold text-slate-800">Due Date</td>
-                                  <td className="px-4 font-semibold text-slate-800">
-                                    Remaing Day's
+                                  <td className="px-4 text-black">LeadDate</td>
+                                  <td className="px-4 text-black">Due Date</td>
+                                  <td className="px-4 text-black">
+                                    Remaining Days
                                   </td>
                                   <td className="px-4 font-semibold text-slate-800">
                                     Last Comment
@@ -525,7 +499,7 @@ console.log("HHH")
                                   <td className="border border-t-0 border-b-0 border-slate-300 px-4 text-sky-600 hover:cursor-pointer hover:text-sky-800">
                                     <button
                                       onClick={() => {
-                                        setselectedData(item?.activityLog)
+                                        setselectedData(item?.activityLog || [])
                                         setselectedLeadId(item?.leadId)
                                         setShowModal(true)
                                       }}
@@ -554,8 +528,8 @@ console.log("HHH")
                                   <td className="border border-t-0 border-r-0 border-l-0 border-b-0 border-gray-400 px-4 py-0.5 text-red-400 text-md font-bold">
                                     {getRemainingDays(item.dueDate)} days left
                                   </td>
-                                  <td className="border border-t-0 border-r-0 border-l-0 border-b-0 border-gray-400 px-4 py-0.5 text-black">
-                                    <TruncatedText>{item?.activityLog[
+                                  <td className="max-w-[360px] whitespace-normal break-words border border-t-0 border-r-0 border-l-0 border-b-0 border-gray-400 px-2 py-1 text-black">
+                                    <TruncatedText className="whitespace-normal break-words">{item?.activityLog[
                                       item?.activityLog?.length - 1
                                     ]?.remarks || "No comments"}</TruncatedText>
                                   </td>
@@ -796,7 +770,7 @@ console.log("HHH")
             setOpenModal(false)
  setActiveUserId(null)
           }}
-          selectedMonth={periodMode}
+          selectedMonth={selectedMonth}
           selectedYear={selectedYear}
           summary={{
             target: selectedDatapopup?.target,
@@ -815,14 +789,6 @@ console.log("HHH")
 activeUserId={activeUserId}
         />
       </div>
-      {tooltip && (
-        <div
-          className="pointer-events-none fixed z-[100] max-w-xs -translate-x-1/2 -translate-y-full rounded-lg bg-black px-2.5 py-1.5 text-xs font-medium text-white shadow-xl"
-          style={{ left: tooltip.x, top: tooltip.y - 8 }}
-        >
-          {tooltip.text}
-        </div>
-      )}
     </div>
   )
 }

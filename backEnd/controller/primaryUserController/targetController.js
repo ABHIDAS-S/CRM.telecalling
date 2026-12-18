@@ -3545,25 +3545,15 @@ const buildIncentiveReportData = async ({
         )
       : [];
   const num = (value) => Number(value) || 0;
-  // Some older leads record the discount only on their product/service item.
-  // Prefer the lead-level amount, but derive it from the item totals when that
-  // field was not populated so those leads receive the same treatment.
-  const getLeadDiscountAmount = (lead) => {
-    const recordedDiscount = num(lead.discountAmount);
-    if (recordedDiscount > 0) return recordedDiscount;
-
-    return objects(lead.leadFor).reduce((total, item) => {
-      const netDiscount = Math.max(
-        num(item.actualNetAmount) - num(item.netAmount),
-        0
-      );
-      const priceDiscount = Math.max(
-        num(item.actualproductPrice) - num(item.productPrice),
-        0
-      );
-      return total + (netDiscount || priceDiscount);
-    }, 0);
-  };
+  // Only an explicitly recorded lead-level discount excludes a lead from
+  // incentives. Item-level actual/current values are display-only warnings.
+  const getLeadDiscountAmount = (lead) => num(lead.discountAmount);
+  const hasAmountBelowActual = (lead) =>
+    objects(lead.leadFor).some(
+      (item) =>
+        num(item.actualNetAmount) > num(item.netAmount) ||
+        num(item.actualproductPrice) > num(item.productPrice)
+    );
   // The first activity represents lead creation, so the Lead incentive belongs
   // to leadBy. A submitted user or an assignment correction on that activity
   // must not move the Lead reward away from the person who generated the lead.
@@ -4045,6 +4035,7 @@ const buildIncentiveReportData = async ({
           taxAmount: num(lead.taxAmount),
           leadAmount: taxExclusiveLeadAmount,
           discountAmount: getLeadDiscountAmount(lead),
+          hasAmountBelowActual: hasAmountBelowActual(lead),
           incentiveAmount: 0,
           amount: 0,
           isDiscounted: true,
@@ -4253,6 +4244,7 @@ const buildIncentiveReportData = async ({
           taxAmount: num(lead.taxAmount),
           leadAmount: taxExclusiveLeadAmount,
           discountAmount: getLeadDiscountAmount(lead),
+          hasAmountBelowActual: hasAmountBelowActual(lead),
           incentiveAmount,
           amount: incentiveAmount,
         });
@@ -4544,6 +4536,7 @@ export const getIncentiveLeads = async (req, res) => {
           taxAmount: Number(detail.taxAmount || 0),
           leadAmount: Number(detail.leadAmount || 0),
           discountAmount: Number(detail.discountAmount || 0),
+          hasAmountBelowActual: Boolean(detail.hasAmountBelowActual),
           allocationMap: new Map(),
         });
       }
@@ -4584,6 +4577,7 @@ export const getIncentiveLeads = async (req, res) => {
         taxAmount: lead.taxAmount,
         leadAmount: lead.leadAmount,
         discountAmount: lead.discountAmount,
+        hasAmountBelowActual: lead.hasAmountBelowActual,
         isDiscounted: allocations.some((allocation) => allocation.isDiscounted),
         allocations,
         totalAmount: allocations.reduce(

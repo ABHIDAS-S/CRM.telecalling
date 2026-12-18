@@ -6202,6 +6202,7 @@ import Customer from "../model/secondaryUser/customerSchema.js"
 
 import { getStaffSolvedCallCounts } from "../helper/staffHighestandlowestsolvedcallscount.js"
 import LeadMaster from "../model/primaryUser/leadmasterSchema.js"
+import Branch from "../model/primaryUser/branchSchema.js"
 import { PreviousmonthLeavesummary } from "../helper/previousMonthleaveSummary.js"
 import mongoose from "mongoose"
 
@@ -6218,6 +6219,45 @@ import generateToken from "../utils/generateToken.js"
 import LeaveRequest from "../model/primaryUser/leaveRequestSchema.js"
 import CallRegistration from "../model/secondaryUser/CallRegistrationSchema.js"
 import { sendPasswordResetEmail } from "../helper/passwordResetEmail.js"
+
+export const getStaffSidebarBranches = async (staff) => {
+  const selected = Array.isArray(staff?.selected) ? staff.selected : []
+  const directBranchIds = [...new Set(selected.map(({ branch_id }) => branch_id).filter(Boolean).map(String))]
+  const companyIds = selected.map(({ company_id }) => company_id).filter(Boolean)
+
+  if (!staff?._id || companyIds.length === 0) return selected
+
+  const historicalBranchIds = await LeadMaster.distinct("leadBranch", {
+    leadBranch: { $ne: null },
+    activityLog: {
+      $elemMatch: {
+        taskallocatedTo: staff._id,
+        taskallocatedToModel: "Staff"
+      }
+    }
+  })
+
+  const branches = await Branch.find({
+    _id: { $in: [...directBranchIds, ...historicalBranchIds] },
+    companyName: { $in: companyIds },
+    branchName: { $regex: /\S/ }
+  })
+    .select("_id companyName branchName")
+    .sort({ branchName: 1, _id: 1 })
+    .lean()
+
+  const branchesById = new Map(branches.map((branch) => [String(branch._id), branch]))
+  const toSelection = (branch) => ({
+    company_id: branch.companyName,
+    branch_id: branch._id,
+    branchName: branch.branchName
+  })
+
+  return [
+    ...directBranchIds.map((branchId) => branchesById.get(branchId)).filter(Boolean).map(toSelection),
+    ...branches.filter((branch) => !directBranchIds.includes(String(branch._id))).map(toSelection)
+  ]
+}
 
 
 const LEAVE_CATEGORY_MAP = {
@@ -7478,6 +7518,20 @@ export const UpdateUserandAdmin = async (req, res) => {
       return res.status(404).json({ message: "Not found" })
     }
 
+    if (Object.hasOwn(editableUserData, "attendanceId")) {
+      const attendanceId = Number(editableUserData.attendanceId)
+      if (!Number.isInteger(attendanceId) || attendanceId < 1) {
+        return res.status(400).json({ message: "Attendance ID must be a positive whole number" })
+      }
+      if (String(updatedUser.attendanceId) !== String(attendanceId)) {
+        const duplicate = await Staff.exists({ _id: { $ne: updatedUser._id }, attendanceId })
+        if (duplicate) {
+          return res.status(409).json({ message: `Attendance ID ${attendanceId} is already assigned to another staff member` })
+        }
+      }
+      updateQuery.$set.attendanceId = attendanceId
+    }
+
     Object.assign(updatedUser, updateQuery.$set)
 
     // Do not assign an already-hashed password to this document: its
@@ -7530,6 +7584,7 @@ export const Login = async (req, res) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
     let user = null
+    let isStaff = false
     let branch = null
 
     if (emailRegex.test(trimmedLogin)) {
@@ -7541,6 +7596,7 @@ export const Login = async (req, res) => {
         user = await Staff.findOne({ email: trimmedLogin })
           .populate({ path: "department", select: "department code" })
           .lean()
+        isStaff = Boolean(user)
       }
     } else {
       user = await Admin.findOne({ mobile: trimmedLogin })
@@ -7551,6 +7607,7 @@ export const Login = async (req, res) => {
         user = await Staff.findOne({ mobile: trimmedLogin })
           .populate({ path: "department", select: "department code" })
           .lean()
+        isStaff = Boolean(user)
       }
     }
 
@@ -7596,6 +7653,9 @@ export const Login = async (req, res) => {
     const leavemasterdata = await Leavemaster.find({})
     if (token) {
       const { password, ...userwithoutpassword } = user
+      if (isStaff) {
+        userwithoutpassword.leadAccessibleBranches = await getStaffSidebarBranches(user)
+      }
 
 
       return res.status(200).json({
@@ -7884,10 +7944,12 @@ console.log("userrrrr",user?.password)
 
 export const Logout = (req, res) => {
   try {
+    const isSecureEnvironment = process.env.NODE_ENV !== "development"
     res.clearCookie("jwt_primary", {
       httpOnly: true,
-      secure: true,      // use true in production (HTTPS)
-      sameSite: "strict" // must match options when you set cookie
+      secure: isSecureEnvironment,
+      sameSite: isSecureEnvironment ? "none" : "lax",
+      path: "/"
     });
 
     res.status(200).json({ message: "Logged out successfully" });
@@ -8238,21 +8300,23 @@ export const LeaveApply = async (req, res) => {
   try {
 
     console.log("pppppppppppppppppppppppppppppppp")
+    const existingLeave = leaveId
+      ? await LeaveRequest.findOne({ _id: leaveId, userId: objectId })
+      : null
     const existingDateLeave = await LeaveRequest.find({
-
       leaveDate,
-      userId: objectId
+      userId: objectId,
+      ...(leaveId && { _id: { $ne: leaveId } })
     })
-    const filteredLeave = existingDateLeave?.filter((leave) => leave._id.equals(leaveId))
     console.log("iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii")
 
-    if (filteredLeave && filteredLeave.length) {
+    if (leaveId && !existingLeave) {
+      return res.status(404).json({ message: "Leave request not found" })
+    }
+
+    if (existingLeave) {
       if (existingDateLeave.some((item) => item.leaveType === "Half Day") && leaveType === "Full Day") {
-        if (existingDateLeave.length > 1) {
-          return res.status(201).json({ message: "Cannot change to Full Day leave as there is already a Half Day leaves for this date!!" })
-        }
-
-
+        return res.status(201).json({ message: "Cannot change to Full Day leave as there is already a Half Day leave for this date." })
       }
       if (
         prevCategory &&
@@ -8261,11 +8325,11 @@ export const LeaveApply = async (req, res) => {
         prevCategory !== formData.leaveCategory
       ) {
         let remainingToAdd =
-          filteredLeave[0].leaveType === "Full Day" ? 1 : 0.5
-        const year = new Date(filteredLeave[0].leaveDate).getFullYear()
+          existingLeave.leaveType === "Full Day" ? 1 : 0.5
+        const year = new Date(existingLeave.leaveDate).getFullYear()
 
         const compensatoryLeaves = await CompensatoryLeave.find({
-          userId: filteredLeave[0].userId,
+          userId: existingLeave.userId,
           year,
           value: { $lt: 1 }
         }).sort({ value: -1 })
@@ -8288,15 +8352,15 @@ export const LeaveApply = async (req, res) => {
         prevCategory === formData.leaveCategory
       ) {
         const existingValue =
-          filteredLeave[0].leaveType === "Full Day" ? 1 : 0.5
+          existingLeave.leaveType === "Full Day" ? 1 : 0.5
         const currentValue = leaveType === "Full Day" ? 1 : 0.5
 
         if (existingValue > currentValue) {
           //change from full day to half day add value  on compensatory leave
-          const year = new Date(existingDateLeave.leaveDate).getFullYear()
+          const year = new Date(existingLeave.leaveDate).getFullYear()
           let remainingToAdd = currentValue
           const compensatoryLeaves = await CompensatoryLeave.find({
-            userId: filteredLeave[0].userId,
+            userId: existingLeave.userId,
             year,
             value: { $lt: 1 }
           }).sort({ value: -1 })
@@ -8314,10 +8378,10 @@ export const LeaveApply = async (req, res) => {
           }
         } else if (existingValue < currentValue) {
           //change from half day to  full day substract value on compensatory leave
-          const year = new Date(filteredLeave[0].leaveDate).getFullYear()
+          const year = new Date(existingLeave.leaveDate).getFullYear()
           const leaveValue = existingValue
           const compensatoryLeave = await CompensatoryLeave.find({
-            userId: filteredLeave[0].userId,
+            userId: existingLeave.userId,
             value: { $gt: 0 },
             year
           }).sort({ createdAt: 1 })
@@ -8336,10 +8400,10 @@ export const LeaveApply = async (req, res) => {
         formData.leaveCategory === "compensatory Leave" &&
         formData.leaveCategory !== prevCategory
       ) {
-        const year = new Date(existingDateLeave.leaveDate).getFullYear()
+        const year = new Date(existingLeave.leaveDate).getFullYear()
         const leaveValue = leaveType === "Full Day" ? 1 : 0.5
         const compensatoryLeave = await CompensatoryLeave.find({
-          userId: filteredLeave[0].userId,
+          userId: existingLeave.userId,
           value: { $gt: 0 },
           year
         }).sort({ createdAt: 1 })
@@ -8355,7 +8419,7 @@ export const LeaveApply = async (req, res) => {
       }
 
       const updatedLeave = await LeaveRequest.findByIdAndUpdate(
-        filteredLeave[0]._id, // Use the existing leave's ID
+        existingLeave._id, // Use the existing leave's ID
         {
           leaveDate, // Update fields with formData
           leaveType,
@@ -12479,6 +12543,7 @@ export const GetStaffCallList = async (req, res) => {
             },
             attendanceDate: { $first: "$attendanceDate" },
             status: { $first: "$callregistration.formdata.status" },
+            googleReview: { $first: "$callregistration.formdata.googleReview" },
             completedBy: { $first: { $arrayElemAt: ["$callregistration.formdata.completedBy.callerId", 0] } },
             attendeeIds: { $addToSet: "$callregistration.formdata.attendedBy.callerId" },
             startTime: { $first: "$callregistration.timedata.startTime" },
@@ -12520,6 +12585,11 @@ export const GetStaffCallList = async (req, res) => {
               }
             },
             datecalls: { $sum: 1 },
+            googleReviewCount: {
+              $sum: {
+                $cond: [{ $eq: ["$googleReview", "yes"] }, 1, 0]
+              }
+            },
             totalDurationSeconds: { $sum: "$durationSeconds" },
             todaysCalls: {
               $sum: {
@@ -12558,6 +12628,7 @@ export const GetStaffCallList = async (req, res) => {
           pendingCalls: summary.pendingCalls || 0,
           colleagueSolved: summary.colleagueSolved || 0,
           datecalls: summary.datecalls || 0,
+          googleReviewCount: summary.googleReviewCount || 0,
           totalDurationSeconds: summary.totalDurationSeconds || 0,
           todaysCalls: summary.todaysCalls || 0
         }

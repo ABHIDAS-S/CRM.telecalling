@@ -92,6 +92,18 @@ const UserAdd = ({
   const [selectedCountry, setSelectedCountry] = useState(null)
   const [selectedState, setSelectedState] = useState(null)
   const [tableData, setTableData] = useState([])
+  const attendanceId = watch("attendanceId")
+  const [attendanceIdTaken, setAttendanceIdTaken] = useState(false)
+
+  useEffect(() => {
+    if (!Number.isInteger(attendanceId) || attendanceId < 1) {
+      setAttendanceIdTaken(false)
+      return
+    }
+    setAttendanceIdTaken(users.some((user) =>
+      String(user._id) !== String(User?._id) && Number(user.attendanceId) === attendanceId
+    ))
+  }, [attendanceId, users, User?._id])
 
   const [imageData, setImageData] = useState({
     profileUrl: [],
@@ -793,6 +805,9 @@ console.log(url)
                 className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 sm:text-sm outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:m-0 [&::-webkit-outer-spin-button]:m-0"
               />
               {errors.attendanceId && <p className="text-red-500 text-sm">{errors.attendanceId.message}</p>}
+              {isEditMode && Number(attendanceId) !== Number(User?.attendanceId) && attendanceIdTaken && (
+                <p className="mt-1 text-xs font-medium text-red-600">Staff ID already exists</p>
+              )}
             </div>
 
             {/* <div>
@@ -1041,7 +1056,8 @@ console.log(url)
             </button>
             <button
               type="submit"
-              className="inline-flex min-h-11 min-w-36 justify-center rounded-lg bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-indigo-200 transition hover:bg-indigo-700 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-indigo-100"
+              disabled={attendanceIdTaken}
+              className="inline-flex min-h-11 min-w-36 justify-center rounded-lg bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-indigo-200 transition hover:bg-indigo-700 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isEditMode ? "Update" : "Register"}
             </button>

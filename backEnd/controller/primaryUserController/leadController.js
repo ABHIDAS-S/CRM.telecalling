@@ -485,7 +485,9 @@ export const GetallfollowupList = async (req, res) => {
       bucketFetcher(allocatedToBuckets, "name"),
       bucketFetcher(allocatedByBuckets, "name"),
       bucketFetcher(submittedUserBuckets, "name"),
-      bucketFetcher(leadForBuckets, "productName name"),
+      bucketFetcher(leadForBuckets, "productName shortName firstStage"),
+      bucketFetcher(paymentEntryBuckets, "productName name"),
+      bucketFetcher(receivedByBuckets, "name"),
       Task.find({ _id: { $in: [...taskIds] } }).select("taskName").lean(),
       Task.find({ _id: { $in: [...taskByIds] } }).select("taskName").lean(),
     ]);
@@ -2538,7 +2540,7 @@ export const Checkexistinglead = async (req, res) => {
 
       LeadMaster.find(
         { customerName: leadData.customerName, leadConfirmed: false },
-        { leadId: 1, leadFor: 1, netAmount: 1 }
+        { leadId: 1, leadFor: 1, netAmount: 1, leadBy: 1, leadByModel: 1, leadDate: 1 }
       )
         .populate({
           path: "leadFor.productorServiceId",
@@ -2551,8 +2553,16 @@ export const Checkexistinglead = async (req, res) => {
     // both old and new leads. This avoids relying on a copied product name.
     const productIdsForNames = new Set();
     const serviceIdsForNames = new Set();
+    const staffIdsForLeadBy = new Set();
+    const adminIdsForLeadBy = new Set();
 
     for (const lead of openLeads) {
+      if (lead.leadBy && lead.leadByModel === "Staff") {
+        staffIdsForLeadBy.add(String(lead.leadBy));
+      }
+      if (lead.leadBy && lead.leadByModel === "Admin") {
+        adminIdsForLeadBy.add(String(lead.leadBy));
+      }
       for (const item of lead.leadFor || []) {
         const itemId = item?.productorServiceId?._id || item?.productorServiceId;
         if (!itemId) continue;
@@ -2565,7 +2575,7 @@ export const Checkexistinglead = async (req, res) => {
       }
     }
 
-    const [productsForNames, servicesForNames] = await Promise.all([
+    const [productsForNames, servicesForNames, staffLeadBy, adminLeadBy] = await Promise.all([
       productIdsForNames.size
         ? Product.find({ _id: { $in: [...productIdsForNames] } })
           .select("productName shortName")
@@ -2574,6 +2584,16 @@ export const Checkexistinglead = async (req, res) => {
       serviceIdsForNames.size
         ? Service.find({ _id: { $in: [...serviceIdsForNames] } })
           .select("serviceName")
+          .lean()
+        : [],
+      staffIdsForLeadBy.size
+        ? Staff.find({ _id: { $in: [...staffIdsForLeadBy] } })
+          .select("name")
+          .lean()
+        : [],
+      adminIdsForLeadBy.size
+        ? Admin.find({ _id: { $in: [...adminIdsForLeadBy] } })
+          .select("name")
           .lean()
         : []
     ]);
@@ -2590,10 +2610,18 @@ export const Checkexistinglead = async (req, res) => {
         service.serviceName
       ])
     );
+    const leadByNameById = new Map(
+      [...staffLeadBy, ...adminLeadBy].map((user) => [
+        String(user._id),
+        user.name
+      ])
+    );
 
     const openLeadDetails = openLeads.map((lead) => ({
       leadId: lead.leadId,
       amount: lead.netAmount || 0,
+      leadBy: leadByNameById.get(String(lead.leadBy)) || "-",
+      leadDate: lead.leadDate || null,
       products: (lead.leadFor || [])
         .map((item) => {
           const itemId = item?.productorServiceId?._id || item?.productorServiceId;
@@ -4624,6 +4652,31 @@ export const UpdateCollection = async (req, res) => {
       return res.status(400).json({ message: "Missing customerId" })
     }
 
+    const requiredCustomerFields = [
+      ["address1", formData.address1 ?? formData.address],
+      ["email", formData.email],
+      ["country", formData.country],
+      ["state", formData.state],
+      ["GST registration", formData.registrationType]
+    ]
+    const missingCustomerField = requiredCustomerFields.find(
+      ([, value]) => !String(value || "").trim()
+    )
+    if (missingCustomerField) {
+      return res.status(400).json({
+        message: `${missingCustomerField[0]} is required for collection update`
+      })
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+      return res.status(400).json({ message: "Enter a valid email address" })
+    }
+    const isRegularGstRegistration =
+      String(formData.registrationType || "").trim().toLowerCase() === "regular"
+    const gstNo = String(formData.gstNo ?? formData.registrationNo ?? "").trim()
+    if (isRegularGstRegistration && !gstNo) {
+      return res.status(400).json({ message: "GST number is required" })
+    }
+
     const paymentMode = paymentData?.paymentMode ?? formData?.paymentMode
     if (!COLLECTION_PAYMENT_MODES.has(paymentMode)) {
       return res.status(400).json({ message: "Select a valid mode of payment" })
@@ -4640,14 +4693,19 @@ export const UpdateCollection = async (req, res) => {
         {
           $set: {
             customerName: formData.customerName,
-            address1: formData.address,
+            address1: formData.address1 ?? formData.address,
+            address2: formData.address2 ?? "",
             email: formData.email,
             mobile: formData?.mobile,
             registrationType: formData?.registrationType,
+            gstNo,
             country: formData?.country,
             state: formData?.state,
             city: formData?.city,
-            pincode: formData?.pincode
+            pincode: formData?.pincode ?? formData?.pin,
+            ...(formData?.partnerSelection
+              ? { partnerSelection: formData.partnerSelection }
+              : {})
           }
         },
         { new: true, session }
@@ -5692,6 +5750,25 @@ export const Leadclosing = async (req, res) => {
         .json({ message: "leadData must be a non-empty array" });
     }
 
+    const enhancedServiceWithoutTag = leadData.find((item) => {
+      if (!isEnhancedService(item)) return false;
+
+      return ![
+        ...(Array.isArray(item?.licenseNumbers) ? item.licenseNumbers : []),
+        ...(Array.isArray(item?.taggeddata) ? item.taggeddata : []),
+        { licenseNumber: item?.licenseNumber ?? item?.licensenumber }
+      ].some((tag) =>
+        isNonEmpty(tag?.licenseNumber ?? tag?.licensenumber)
+      );
+    });
+    if (enhancedServiceWithoutTag) {
+      return res.status(400).json({
+        message: `Tagged license number is required for ${
+          enhancedServiceWithoutTag?.productorServiceName || "Enhanced Service"
+        }`
+      });
+    }
+
     if (!data?.customerName) {
       return res.status(400).json({ message: "Customer id is required" });
     }
@@ -5751,14 +5828,15 @@ export const Leadclosing = async (req, res) => {
       const inputTaxAmount = round2(data?.taxAmount || 0);
       const inputNetAmount = round2(data?.netAmount || 0);
 
+      // Enhanced services share the same lead-level discount calculation as
+      // primary products and additional services. They remain lead-only when
+      // the closing flow writes Customer Master data below.
       const grossAmount = round2(
-        leadData
-          .filter((item) => !isEnhancedService(item))
-          .reduce((sum, item) => sum + toNum(item?.netAmount, 0), 0)
+        leadData.reduce((sum, item) => sum + toNum(item?.netAmount, 0), 0)
       );
       const lastDiscountableItemIndex = leadData.reduce(
         (lastIndex, item, index) =>
-          isEnhancedService(item) ? lastIndex : index,
+          toNum(item?.netAmount, 0) > 0 ? index : lastIndex,
         -1
       );
 
@@ -5817,21 +5895,6 @@ export const Leadclosing = async (req, res) => {
           const originalNetAmount = round2(item?.netAmount || 0);
           const originalProductPrice = round2(item?.productPrice || 0);
 
-          // Enhanced services are lead-only charges. Their saved amount and
-          // single selected license must not be redistributed by the primary
-          // product's closing discount.
-          if (isEnhancedService(item)) {
-            return {
-              item,
-              originalNetAmount,
-              finalNetAmount: originalNetAmount,
-              scaledProductPrice: originalProductPrice,
-              scaledTaxAmount: round2(
-                item?.taxAmount ?? originalNetAmount - originalProductPrice
-              ),
-            };
-          }
-
           const ratio = grossAmount > 0 ? originalNetAmount / grossAmount : 0;
 
           let finalNetAmount = round2(
@@ -5867,11 +5930,28 @@ export const Leadclosing = async (req, res) => {
       const mappedleadData = adjustedItems.map(
         ({ item, finalNetAmount, scaledProductPrice, scaledTaxAmount }) => {
           const enhancedService = isEnhancedService(item);
+          const rawLicenseNumbers = Array.isArray(item?.licenseNumbers)
+            ? item.licenseNumbers
+            : [];
+          // Older/newly-selected Enhanced Service rows can submit the chosen
+          // tag in the row's direct license field. Store it as a lead tag.
+          const licenseNumbers =
+            enhancedService &&
+            rawLicenseNumbers.length === 0 &&
+            isNonEmpty(item?.licenseNumber ?? item?.licensenumber)
+              ? [
+                  {
+                    licenseNumber: item?.licenseNumber ?? item?.licensenumber,
+                    productorServiceId: item?.productorServiceId || null,
+                    productorServiceName: item?.productorServiceName || ""
+                  }
+                ]
+              : rawLicenseNumbers;
 
           return {
             licenseNumber: normalizeLicenseNumberValue(item?.licenseNumber),
-            licenseNumbers: !enhancedService && Array.isArray(item?.licenseNumbers)
-              ? item.licenseNumbers.map((license) => ({
+            licenseNumbers: licenseNumbers
+              ? licenseNumbers.map((license) => ({
                 ...(license?.toObject ? license.toObject() : license),
                 licenseNumber: normalizeLicenseNumberValue(license?.licenseNumber),
                 productorServiceId: license?.productorServiceId || null,
@@ -7254,6 +7334,7 @@ export const UpdateLeadRegister = async (req, res) => {
         const taxAmount = scaledTaxAmount;
         const itemType = safeString(item?.productorservicetype).toLowerCase();
         const isAdditionalService = itemType === "additionalservice";
+        const isEnhancedService = itemType === "enhancedservice";
         const existingLeadItem = existingLeadFor.find(
           (existingItem) =>
             safeString(existingItem?.productorservicetype).toLowerCase() ===
@@ -7276,21 +7357,30 @@ export const UpdateLeadRegister = async (req, res) => {
 
           return round2(fallbackValue);
         };
-        const actualproductPrice = originalValue(
-          item?.actualproductPrice,
-          existingLeadItem?.actualproductPrice,
-          item?.productPrice
-        );
-        const actualNetAmount = originalValue(
-          item?.actualNetAmount,
-          existingLeadItem?.actualNetAmount,
-          item?.netAmount
-        );
-        const actualHsn = originalValue(
-          item?.actualHsn,
-          existingLeadItem?.actualHsn,
-          item?.hsn
-        );
+        // Enhanced services are lead-only rows. Unlike normal product rows,
+        // their `actual*` values must track the edited row rather than retain
+        // the values captured when the lead was first created.
+        const actualproductPrice = isEnhancedService
+          ? productPrice
+          : originalValue(
+            item?.actualproductPrice,
+            existingLeadItem?.actualproductPrice,
+            item?.productPrice
+          );
+        const actualNetAmount = isEnhancedService
+          ? netAmount
+          : originalValue(
+            item?.actualNetAmount,
+            existingLeadItem?.actualNetAmount,
+            item?.netAmount
+          );
+        const actualHsn = isEnhancedService
+          ? hsn
+          : originalValue(
+            item?.actualHsn,
+            existingLeadItem?.actualHsn,
+            item?.hsn
+          );
         const existingAdditionalService = isAdditionalService
           ? existingLeadFor.find(
             (existingItem) =>
@@ -10476,8 +10566,17 @@ export const GetallReallocatedLead = async (req, res) => {
 
     const query = {
       leadBranch: branchObjectId,
-      reallocatedTo: true,
-      leadConfirmed: false
+      leadConfirmed: false,
+      $or: [
+        { reallocatedTo: true },
+        // Backward compatibility for tasks rejected before the rejection
+        // handler began restoring the root reallocatedTo flag.
+        {
+          reallocatedTo: false,
+          leadClosed: true,
+          activityLog: { $elemMatch: { actionType: "rejected" } }
+        }
+      ]
     }
 
     const reallocatedLeads = await LeadMaster.find(query)
@@ -10500,6 +10599,7 @@ export const GetallReallocatedLead = async (req, res) => {
         reallocatedTo: 1,
         followupClosed: 1,
         isZeroAmountLead: 1,
+        zeroAmountTask: 1,
         allocationType: 1,
         leadFor: 1,
         leadConfirmed: 1,
@@ -10517,6 +10617,18 @@ export const GetallReallocatedLead = async (req, res) => {
       })
     }
 
+    const getReallocationTaskActivity = (lead) => {
+      const logs = lead?.activityLog || []
+      const latestActivity = logs.at(-1)
+      if (latestActivity?.actionType !== "rejected") return latestActivity
+
+      // A rejection entry describes the rejection itself, not the task tile
+      // to which the lead must return. Use the rejected allocation instead.
+      return [...logs]
+        .reverse()
+        .find((log) => log.allocationChanged === true && log.taskId) || latestActivity
+    }
+
     const staffIds = new Set()
     const adminIds = new Set()
     const taskIds = new Set()
@@ -10527,7 +10639,7 @@ export const GetallReallocatedLead = async (req, res) => {
         if (lead.leadByModel === "Admin") adminIds.add(String(lead.leadBy))
       }
 
-      const lastActivity = lead?.activityLog?.[lead.activityLog.length - 1]
+      const lastActivity = getReallocationTaskActivity(lead)
 
       if (lastActivity?.submittedUser) {
         if (lastActivity.submissiondoneByModel === "Staff") {
@@ -10539,7 +10651,7 @@ export const GetallReallocatedLead = async (req, res) => {
       }
 
       const reallocationTaskId = lead.isZeroAmountLead === true
-        ? lead.allocationType
+        ? lead.allocationType || lead.zeroAmountTask
         : lastActivity?.taskBy
 
       if (reallocationTaskId) {
@@ -10590,12 +10702,12 @@ export const GetallReallocatedLead = async (req, res) => {
     }
 
     const populatedreallocatedLeads = reallocatedLeads.map((lead) => {
-      const lastActivity = lead?.activityLog?.[lead.activityLog.length - 1] || null
+      const lastActivity = getReallocationTaskActivity(lead) || null
       // Zero-amount leads do not receive a second allocation activity log
       // when allocated to another user. Their configured allocation type is
       // therefore the authoritative Reallocation tile category.
       const reallocationTaskId = lead.isZeroAmountLead === true
-        ? lead.allocationType
+        ? lead.allocationType || lead.zeroAmountTask
         : lastActivity?.taskBy
       const firstStage = (lead.leadFor || [])
         .filter((item) => item.productorServicemodel === "Product")
@@ -10645,10 +10757,15 @@ export const GetallleadOwned = async (req, res) => {
 const getOptimizedAllocationLeads = async ({ status, branchObjectId }) => {
   const query =
     status === "Pending"
-      ? { leadBranch: branchObjectId, activityLog: { $size: 1 } }
+      ? {
+        leadBranch: branchObjectId,
+        activityLog: { $size: 1 },
+        isZeroAmountLead: { $ne: true },
+      }
       : {
         leadBranch: branchObjectId,
         reallocatedTo: false,
+        isZeroAmountLead: { $ne: true },
         leadLost: { $ne: true },
         leadClosed: { $ne: true },
         "activityLog.1": { $exists: true },
@@ -10672,6 +10789,13 @@ const getOptimizedAllocationLeads = async ({ status, branchObjectId }) => {
   if (status === "Pending") return leads;
 
   return leads.map((lead) => {
+    const isFollowUpActivity = (log) => {
+      const taskName = log?.taskTo || log?.taskId?.taskName || log?.taskBy?.taskName || "";
+      return String(taskName).trim().toLowerCase().replace(/\s+/g, "") === "followup";
+    };
+    const latestFollowUp = [...(lead.activityLog || [])]
+      .reverse()
+      .find((log) => isFollowUpActivity(log) && (log?.submittedUser || log?.taskallocatedTo));
     const latestAllocation = [...(lead.activityLog || [])]
       .reverse()
       .find(
@@ -10683,7 +10807,7 @@ const getOptimizedAllocationLeads = async ({ status, branchObjectId }) => {
 
     return {
       ...lead,
-      allocatedTo: latestAllocation?.taskallocatedTo || null,
+      allocatedTo: latestFollowUp?.taskallocatedTo || latestFollowUp?.submittedUser || latestAllocation?.taskallocatedTo || null,
       allocatedBy: latestAllocation?.taskallocatedBy || null,
     };
   });
@@ -10981,6 +11105,41 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
       return res.status(404).json({ message: "Lead not found" });
     }
 
+    const successfulFollowup = formData.followupType === "closed";
+    const requiresTaggedLicense = (existingLead.leadFor || []).some((item) =>
+      ["additionalservice", "enhancedservice", "enhancedproduct"].includes(
+        String(item?.productorservicetype || "").toLowerCase()
+      )
+    );
+    const customer = await Customer.findById(existingLead.customerName)
+      .select("isPartner selected")
+      .lean();
+    // Only explicitly marked partners bypass the tagging requirement. This
+    // keeps older customers with a missing/null `isPartner` field in the
+    // normal license-tagging flow.
+    const isPartnerCustomer = customer?.isPartner === true;
+    const taggedLicenseNumber = String(
+      formData.taggedLicenseNumber || ""
+    ).trim();
+
+    if (successfulFollowup && requiresTaggedLicense && !isPartnerCustomer) {
+      if (!taggedLicenseNumber) {
+        return res.status(400).json({ message: "Tagged license number is required" });
+      }
+
+      const isEligibleLicense = (customer?.selected || []).some(
+        (item) =>
+          String(item?.productorservicetype || "").toLowerCase() ===
+            "primaryproduct" &&
+          String(item?.licensenumber || "") === taggedLicenseNumber
+      );
+      if (!isEligibleLicense) {
+        return res.status(400).json({
+          message: "Tagged license number is not eligible for this customer"
+        });
+      }
+    }
+
     // Selecting "Close Lead" only opens the final Lead Closing form. Keep the
     // collection in the client-side closing context; it is saved atomically
     // with the final close, not while the lead remains in Follow-Up.
@@ -11014,6 +11173,45 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
     const shouldReallocateToFirstStage =
       formData.followupType === "closed" &&
       (!hasProductFirstStage || !isCodingAndQcFirstStage);
+    const rndAllocation = formData?.rndAllocation || {};
+    let projectManager = null;
+    let expectedCompletionDate = null;
+    let codingAndQcTask = null;
+
+    if (formData.followupType === "closed" && isCodingAndQcFirstStage) {
+      const requiredFields = [
+        rndAllocation.projectManager,
+        rndAllocation.subject,
+        rndAllocation.completionDate,
+        rndAllocation.completionTime
+      ];
+      if (requiredFields.some((value) => !String(value || "").trim())) {
+        return res.status(400).json({
+          message: "Project manager, subject, completion date, and completion time are required"
+        });
+      }
+
+      expectedCompletionDate = new Date(
+        `${rndAllocation.completionDate}T${rndAllocation.completionTime}`
+      );
+      if (Number.isNaN(expectedCompletionDate.getTime())) {
+        return res.status(400).json({ message: "Invalid completion date or time" });
+      }
+
+      [projectManager, codingAndQcTask] = await Promise.all([
+        Staff.findById(rndAllocation.projectManager)
+          .select("_id")
+          .lean(),
+        Task.findById(followupFirstStage).select("_id taskName").lean()
+      ]);
+
+      if (!projectManager) {
+        return res.status(400).json({ message: "Project manager must be a staff user" });
+      }
+      if (!codingAndQcTask) {
+        return res.status(404).json({ message: "Coding & QC task was not found" });
+      }
+    }
 
     // 2) Close the active Follow-Up only for a completed Follow-Up close.
     // Choosing "Close Lead" merely records the remark and opens the final
@@ -11070,6 +11268,7 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
       taskBy: allocationTask?._id || null,
       nextFollowUpDate: formData?.nextfollowUpDate || null,
       remarks: formData.Remarks,
+      taggedLicenseNumber: taggedLicenseNumber || null,
       taskfromFollowup: false
     };
 
@@ -11085,6 +11284,35 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
 
     if (isFollowupAndLeadClosed) {
       activityEntry.taskDescription = "Lead closing started";
+    }
+
+    const activityEntries = [activityEntry];
+    if (formData.followupType === "closed" && isCodingAndQcFirstStage) {
+      activityEntries.push({
+        submissionDate: new Date(),
+        submittedUser: loggeduserid,
+        submissiondoneByModel: followedByModel,
+        taskallocatedBy: loggeduserid,
+        taskallocatedByModel: followedByModel,
+        allocationDate: new Date(),
+        allocationTime: new Date().toTimeString().slice(0, 5),
+        expectedCompletionDate,
+        taskTitle: String(rndAllocation.subject).trim(),
+        allocationDescription: String(formData.Remarks || rndAllocation.subject).trim(),
+        taskBy: codingAndQcTask._id,
+        taskTo: codingAndQcTask.taskName,
+        taskId: codingAndQcTask._id,
+        taskStatus: "New",
+        taskTimeline: [
+          { event: "Work Allocated", at: new Date(), detail: "Coding & QC" }
+        ],
+        taskClosed: false,
+        followupClosed: false,
+        allocatedClosed: false,
+        allocationChanged: false,
+        taskfromFollowup: false,
+        remarks: ""
+      });
     }
 
     // 4) Payment handling
@@ -11116,6 +11344,7 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
           paymentDate: new Date(),
           receivedAmount,
           paymentVerified: false,
+          partnerSelection: collectionupdatedata?.partnerSelection || null,
           paymentEntries: normalizedPaymentEntries,
           receivedBy:
             collectionupdatedata?.receivedBy || null,
@@ -11149,7 +11378,7 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
     // 7) Build update doc
     const updateDoc = {
       $push: {
-        activityLog: activityEntry
+        activityLog: { $each: activityEntries }
       },
       $set: {
         totalPaidAmount: updatedTotalPaid,
@@ -11164,6 +11393,9 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
       updateDoc.$set.reallocatedTo = shouldReallocateToFirstStage
       if (formData.followupType === "closed" && isCodingAndQcFirstStage) {
         updateDoc.$set.allocationType = followupFirstStage
+        updateDoc.$set.reallocatedTo = false
+        updateDoc.$set.projectManager = projectManager._id
+        updateDoc.$set.dueDate = expectedCompletionDate
       }
       updateDoc.$set.leadConvertedDate = new Date();
       updateDoc.$set.leadClosed = true;
@@ -11203,6 +11435,18 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
           new: true
         }
       );
+
+    // A collection update can be saved from Follow-Up without calling the
+    // standalone collection endpoint, so persist its selected associate here.
+    if (
+      collectionupdatedata &&
+      Object.prototype.hasOwnProperty.call(collectionupdatedata, "partnerSelection")
+    ) {
+      await Customer.findByIdAndUpdate(
+        existingLead.customerName,
+        { $set: { partnerSelection: collectionupdatedata.partnerSelection || null } }
+      );
+    }
 
     return res.status(200).json({
       message: formData.followupType === "lost"
@@ -11492,7 +11736,7 @@ export const updateReallocation = async (req, res) => {
     // const branchObjectId = new mongoose.Types.ObjectId(selectedbranch)
     const { selectedItem, formData } = req.body;
     const currentLead = await LeadMaster.findById(selectedItem?._id)
-      .select("activityLog leadFor reallocatedTo followupClosed")
+      .select("activityLog leadFor reallocatedTo followupClosed isZeroAmountLead zeroAmountTask allocationType")
       .lean();
 
     if (!currentLead) {
@@ -11525,9 +11769,26 @@ export const updateReallocation = async (req, res) => {
       String(requiredFirstStage) !== codingAndQcTaskId &&
       String(latestActivity?.taskBy || "") === String(followupClosingTask?._id || "")
     );
+    const initialZeroAmountTaskId = currentLead.isZeroAmountLead
+      ? currentLead.zeroAmountTask
+      : null;
+    const hasCompletedInitialZeroAmountTask = initialZeroAmountTaskId &&
+      (currentLead.activityLog || []).some((log) => {
+        const isInitialTask =
+          String(log?.taskId || "") === String(initialZeroAmountTaskId) ||
+          String(log?.taskBy || "") === String(initialZeroAmountTaskId);
+        return isInitialTask &&
+          (log?.taskClosed === true ||
+            log?.taskStatus === "Completed" ||
+            Boolean(log?.taskCompletedAt));
+      });
+    // The direct task selected while creating a zero-amount lead is its first
+    // assignment and cannot be changed until that task is completed.
     const effectiveAllocationTypeId = mustUseFirstStage
       ? String(requiredFirstStage)
-      : allocationTypeId || allocationType;
+      : initialZeroAmountTaskId && !hasCompletedInitialZeroAmountTask
+        ? String(initialZeroAmountTaskId)
+        : allocationTypeId || allocationType;
     const effectiveAllocationTask = await Task.findById(effectiveAllocationTypeId)
       .select("_id taskName")
       .lean();
@@ -11536,9 +11797,9 @@ export const updateReallocation = async (req, res) => {
       return res.status(400).json({ message: "Invalid allocation type" });
     }
 
-    const effectiveAllocationName = mustUseFirstStage
-      ? effectiveAllocationTask.taskName
-      : allocationName;
+    // Use the validated task record, rather than a client-provided display
+    // name, so the activity log always remains in the same tile as its task.
+    const effectiveAllocationName = effectiveAllocationTask.taskName;
     const isCodingAndQcReallocation =
       String(effectiveAllocationTypeId) === codingAndQcTaskId;
     let allocatedToModel;
@@ -11950,13 +12211,18 @@ export const RejectTask = async (req, res) => {
       });
     }
 
-    // 1) update existing log entry
+    const returnsToReallocation =
+      lead.leadConfirmed === false && lead.leadClosed === true;
+
+    // 1) update existing log entry and return reallocation-origin tasks to
+    // the reallocation queue at the lead level.
     const updateResult = await LeadMaster.updateOne(
       { _id: leadObjectId },
       {
         $set: {
           [`activityLog.${matchedIndex}.allocationChanged`]: true,
-          taskfromFollowup: false
+          taskfromFollowup: false,
+          ...(returnsToReallocation ? { reallocatedTo: true } : {})
         }
       }
     );
@@ -12383,7 +12649,18 @@ export const UpdateLeadTask = async (req, res) => {
     //   });
     // }
     const activityLog = [...lead.activityLog];
-    const Index = activityLog.length - 1;
+    const Index = activityLog.findIndex(
+      (log) =>
+        String(log._id) === String(taskDetails.activityLogId) &&
+        log.taskClosed === false &&
+        log.allocationChanged !== true
+    );
+
+    if (Index === -1) {
+      return res.status(409).json({
+        message: "This task is no longer pending or has been reassigned",
+      });
+    }
     const updateFields = {
       [`activityLog.${Index}.taskSubmissionDate`]: taskDetails.submissionDate,
       [`activityLog.${Index}.taskDescription`]: taskDetails.taskDescription,
@@ -14963,7 +15240,14 @@ export const getverifiedCollectionLeads = async (req, res) => {
 
 export const GetcollectionLeads = async (req, res) => {
   try {
-    const { selectedBranch, isAccountant, loggeduserby, verified } = req.query;
+    const {
+      selectedBranch,
+      isAccountant,
+      loggeduserby,
+      verified,
+      verifiedFrom,
+      verifiedTo
+    } = req.query;
 
 
     if (!mongoose.Types.ObjectId.isValid(selectedBranch)) {
@@ -14975,6 +15259,19 @@ export const GetcollectionLeads = async (req, res) => {
     const branchId = new mongoose.Types.ObjectId(selectedBranch);
     const accountantMode = isAccountant === "true";
     const verifiedBool = verified === "true";
+    const toIndianDateBoundary = (value, endOfDay = false) => {
+      if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+      const boundary = new Date(
+        `${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+05:30`
+      );
+      return Number.isNaN(boundary.getTime()) ? null : boundary;
+    };
+    const verifiedFromDate = verifiedBool
+      ? toIndianDateBoundary(verifiedFrom)
+      : null;
+    const verifiedToDate = verifiedBool
+      ? toIndianDateBoundary(verifiedTo, true)
+      : null;
 
     // Removes null, undefined, strings, numbers, etc. from arrays.
     const validObjects = (value) => {
@@ -15174,7 +15471,7 @@ export const GetcollectionLeads = async (req, res) => {
       services
     ] = await Promise.all([
       Customer.find({ _id: { $in: [...ids.customers] } })
-        .select("customerName")
+        .select("customerName mobile email address1 address2 pincode country state city registrationType gstNo registrationNo partnerSelection")
         .lean(),
 
       Partner.find({ _id: { $in: [...ids.partners] } })
@@ -15259,25 +15556,22 @@ export const GetcollectionLeads = async (req, res) => {
           })
         );
 
-        const filteredPaymentHistory = paymentHistoryWithIndex
-          .filter((history) => {
-            if (accountantMode) {
-              return history.paymentVerified === verifiedBool;
-            }
-            // Collection users work only with payment entries that still
-            // require an update/verification. Fully verified payments must
-            // not keep a lead visible in their collection list.
-            return history.paymentVerified === false;
-          });
+        const filteredPaymentHistory = paymentHistoryWithIndex.filter((history) => {
+          if (history.paymentVerified !== verifiedBool) return false;
+          if (!verifiedBool || (!verifiedFromDate && !verifiedToDate)) return true;
 
-        // Collection users need leads that either have a payment awaiting
-        // verification or still have an outstanding balance for a new
-        // collection entry. Fully paid, fully verified leads are excluded.
+          const verifiedAt = new Date(history.verifiedAt);
+          if (Number.isNaN(verifiedAt.getTime())) return false;
+          if (verifiedFromDate && verifiedAt < verifiedFromDate) return false;
+          if (verifiedToDate && verifiedAt > verifiedToDate) return false;
+          return true;
+        });
+
         const hasOutstandingBalance = Number(lead?.balanceAmount || 0) > 0;
         if (
           !accountantMode &&
           filteredPaymentHistory.length === 0 &&
-          !hasOutstandingBalance
+          (verifiedBool || !hasOutstandingBalance)
         ) {
           return null;
         }
@@ -16227,6 +16521,11 @@ export const GetownLeadList = async (req, res) => {
       productModel,
       categoryId,
       status = "all",
+      leadBy,
+      followupClosedBy,
+      followupClosedOnly,
+      taskId,
+      taskStatus,
       page = "1",
       limit = "50",
     } = req.query;
@@ -16295,7 +16594,7 @@ export const GetownLeadList = async (req, res) => {
     }
 
     const normalizedStatus = String(status).toLowerCase();
-    if (!['all', 'other', 'lost', 'completed'].includes(normalizedStatus)) {
+    if (!['all', 'live', 'other', 'lost', 'completed'].includes(normalizedStatus)) {
       return res.status(400).json({ message: "Invalid lead status" });
     }
 
@@ -16303,9 +16602,81 @@ export const GetownLeadList = async (req, res) => {
       query.leadConfirmed = true;
     } else if (normalizedStatus === "lost") {
       query.leadLost = true;
-    } else if (normalizedStatus === "other") {
+    } else if (["live", "other"].includes(normalizedStatus)) {
       query.leadConfirmed = { $ne: true };
       query.leadLost = { $ne: true };
+    }
+
+    if (leadBy) {
+      if (!mongoose.Types.ObjectId.isValid(leadBy)) {
+        return res.status(400).json({ message: "Invalid lead-by user id" });
+      }
+      query.leadBy = new mongoose.Types.ObjectId(leadBy);
+    }
+
+    const activityFilters = [];
+    if (String(followupClosedOnly).toLowerCase() === "true") {
+      activityFilters.push({
+        activityLog: { $elemMatch: { followupClosed: true } }
+      });
+    }
+    const normalizedTaskStatus = String(taskStatus || "").toLowerCase();
+    if (normalizedTaskStatus && !["pending", "completed"].includes(normalizedTaskStatus)) {
+      return res.status(400).json({ message: "Invalid task status" });
+    }
+    if (normalizedTaskStatus && !taskId) {
+      return res.status(400).json({ message: "Select a task before filtering by task status" });
+    }
+    if (taskId) {
+      if (!mongoose.Types.ObjectId.isValid(taskId)) {
+        return res.status(400).json({ message: "Invalid task id" });
+      }
+      const selectedTaskId = new mongoose.Types.ObjectId(taskId);
+      const selectedTaskMatch = {
+        $or: [{ taskId: selectedTaskId }, { taskBy: selectedTaskId }]
+      };
+      const taskStatusMatch =
+        normalizedTaskStatus === "pending"
+          ? {
+              taskClosed: { $ne: true },
+              taskStatus: { $ne: "Completed" },
+              taskCompletedAt: null
+            }
+          : normalizedTaskStatus === "completed"
+            ? {
+                $or: [
+                  { taskClosed: true },
+                  { taskStatus: "Completed" },
+                  { taskCompletedAt: { $ne: null } }
+                ]
+              }
+            : null;
+
+      activityFilters.push({
+        activityLog: {
+          $elemMatch: taskStatusMatch
+            ? { $and: [selectedTaskMatch, taskStatusMatch] }
+            : selectedTaskMatch
+        }
+      });
+    }
+
+    if (followupClosedBy) {
+      if (!mongoose.Types.ObjectId.isValid(followupClosedBy)) {
+        return res.status(400).json({ message: "Invalid follow-up closed-by user id" });
+      }
+      activityFilters.push({
+        activityLog: {
+          $elemMatch: {
+            submittedUser: new mongoose.Types.ObjectId(followupClosedBy),
+            followupClosed: true
+          }
+        }
+      });
+    }
+
+    if (activityFilters.length) {
+      query.$and = [...(query.$and || []), ...activityFilters];
     }
 
     if (Object.keys(leadForMatch).length > 0) {
@@ -16414,7 +16785,16 @@ export const GetownLeadList = async (req, res) => {
           break;
         case "New Leads":
         default:
-          query.leadDate = dateRange;
+          if (String(followupClosedOnly).toLowerCase() === "true") {
+            query.activityLog = {
+              $elemMatch: {
+                followupClosed: true,
+                submissionDate: dateRange
+              }
+            };
+          } else {
+            query.leadDate = dateRange;
+          }
           break;
       }
     }
@@ -16622,7 +17002,20 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
 
     const match = {
       leadLost: { $ne: true },
-      activityLog: { $elemMatch: { followupClosed: true, taskTo: "followup" } }
+      // A standard Coding & QC lead enters after Follow-Up is closed. A
+      // zero-amount lead can be sent directly to Coding & QC at creation, so
+      // it has no Follow-Up row and must be admitted by its direct task.
+      $or: [
+        {
+          activityLog: {
+            $elemMatch: { followupClosed: true, taskTo: "followup" }
+          }
+        },
+        {
+          isZeroAmountLead: true,
+          zeroAmountTask: codingAndQcTaskId
+        }
+      ]
     };
 
     if (branchId) {
@@ -16649,17 +17042,26 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
       },
       {
         $set: {
+          // Completion submissions also reference Coding & QC through taskBy,
+          // but have no schedule/title. Include the initial Follow-Up
+          // allocation even before a developer is assigned so its delivery
+          // schedule and task title are available to the R&D dashboard.
           rndAllocationLogs: {
             $filter: {
               input: "$activityLog",
               as: "log",
               cond: {
                 $and: [
-                  { $ne: ["$$log.taskallocatedTo", null] },
+                  { $eq: ["$$log.taskId", codingAndQcTaskId] },
                   {
                     $or: [
-                      { $eq: ["$$log.taskId", codingAndQcTaskId] },
-                      { $eq: ["$$log.taskBy", codingAndQcTaskId] }
+                      { $ne: ["$$log.taskallocatedTo", null] },
+                      {
+                        $and: [
+                          { $ne: [{ $ifNull: ["$$log.taskTitle", ""] }, ""] },
+                          { $ne: ["$$log.expectedCompletionDate", null] }
+                        ]
+                      }
                     ]
                   }
                 ]
@@ -16681,7 +17083,15 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
       {
         $set: {
           isCodingAndQcAllocation: {
-            $eq: ["$allocationType", codingAndQcTaskId]
+            $or: [
+              { $eq: ["$allocationType", codingAndQcTaskId] },
+              {
+                $and: [
+                  { $eq: ["$isZeroAmountLead", true] },
+                  { $eq: ["$zeroAmountTask", codingAndQcTaskId] }
+                ]
+              }
+            ]
           }
         }
       },
@@ -16734,6 +17144,7 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
           allocatedById: {
             $first: "$latestRndAllocationLog.taskallocatedBy"
           },
+          projectManagerId: { $first: "$projectManager" },
           rndTaskState: { $first: "$latestRndAllocationLog" },
           latestActivityLog: { $first: "$latestActivityLog" },
           isCodingAndQcAllocation: { $first: "$isCodingAndQcAllocation" },
@@ -16796,6 +17207,15 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
       {
         $lookup: {
           from: Staff.collection.name,
+          localField: "projectManagerId",
+          foreignField: "_id",
+          pipeline: [{ $project: { name: 1 } }],
+          as: "projectManager"
+        }
+      },
+      {
+        $lookup: {
+          from: Staff.collection.name,
           localField: "allocatedById",
           foreignField: "_id",
           pipeline: [{ $project: { name: 1 } }],
@@ -16832,6 +17252,10 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
             $ifNull: [{ $arrayElemAt: ["$assignedDeveloper.name", 0] }, ""]
           },
           assignedDeveloperId: 1,
+          projectManagerId: 1,
+          projectManager: {
+            $ifNull: [{ $arrayElemAt: ["$projectManager.name", 0] }, ""]
+          },
           allocatedBy: {
             $ifNull: [
               { $arrayElemAt: ["$allocatingStaff.name", 0] },
@@ -16930,7 +17354,16 @@ export const UpdateResearchAndDevelopmentTask = async (req, res) => {
       }
 
       const restoredActivityLog = lead.activityLog.at(-1);
-      if (String(restoredActivityLog?.taskBy) === followupClosingTaskId) {
+      const returnsToReallocation =
+        lead.leadConfirmed === false && lead.leadClosed === true;
+
+      if (returnsToReallocation) {
+        // A Coding & QC task created from the reallocation queue must return
+        // to that queue after rejection. Keep the lead closed and mark it for
+        // reallocation instead of reopening its historical Follow-Up task.
+        lead.allocationType = followupReturnAllocationType;
+        lead.reallocatedTo = true;
+      } else if (String(restoredActivityLog?.taskBy) === followupClosingTaskId) {
         // The preceding Follow-Up Closing hand-off is being reversed. Reopen
         // the latest Follow-Up task and restore the lead to its open state.
         lead.activityLog.pop();
@@ -16947,6 +17380,7 @@ export const UpdateResearchAndDevelopmentTask = async (req, res) => {
         lead.leadClosed = false;
         lead.leadConvertedDate = null;
         lead.allocationType = followupReturnAllocationType;
+        lead.reallocatedTo = false;
       } else {
         // Restore only the previous task allocation for the normal path.
         lead.allocationType = restoredActivityLog?.taskBy || null;
@@ -17254,6 +17688,7 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
     const {
       leadDocId,
       allocatedTo,
+      projectManager,
       allocationDate,
       allocationTime,
       expectedStartDate,
@@ -17267,11 +17702,12 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
     if (
       !isValidObjectId(leadDocId) ||
       !isValidObjectId(allocatedTo) ||
+      !isValidObjectId(projectManager) ||
       !isValidObjectId(allocatedBy)
     ) {
       return res.status(400).json({
         success: false,
-        message: "Valid lead and user IDs are required"
+        message: "Valid lead, developer, and project manager IDs are required"
       });
     }
 
@@ -17289,7 +17725,7 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
       });
     }
 
-    const [task, assigningStaff, assigningAdmin, assignedStaff] =
+    const [task, assigningStaff, assigningAdmin, assignedStaff, projectManagerStaff] =
       await Promise.all([
         Task.findById(codingAndQcTaskId).select("taskName").lean(),
         Staff.findById(allocatedBy).select("_id").lean(),
@@ -17297,7 +17733,8 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
         Staff.findById(allocatedTo)
           .select("_id department")
           .populate({ path: "department", select: "department" })
-          .lean()
+          .lean(),
+        Staff.findById(projectManager).select("_id").lean()
       ]);
 
     if (!task) {
@@ -17318,6 +17755,13 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Assigned developer must be a staff user"
+      });
+    }
+
+    if (!projectManagerStaff) {
+      return res.status(400).json({
+        success: false,
+        message: "Project manager must be a staff user"
       });
     }
 
@@ -17382,6 +17826,7 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
           allocatedBy,
           allocatedToModel: "Staff",
           allocatedByModel: assigningStaff ? "Staff" : "Admin",
+          projectManager: projectManagerStaff._id,
           dueDate: expectedCompletionDate || allocationDate || new Date()
         }
       },

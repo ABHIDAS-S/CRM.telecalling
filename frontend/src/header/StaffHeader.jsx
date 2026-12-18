@@ -281,12 +281,8 @@ export default function StaffHeader({
             icon: FiBox,
             control: permissions.ProductWiseReport ?? false
           },
-          {
-            to: "/staff/reports/sales-funel",
-            label: "Sales Funnel",
-            icon: FiFilter,
-            control: permissions.SalesFunnel ?? false
-          },
+          // Sales Funnel is temporarily hidden. Its route remains available
+          // for direct access.
           {
             to: "/staff/transaction/lead/leadFollowUp",
             label: "In Follow-Up",
@@ -328,6 +324,12 @@ export default function StaffHeader({
             label: "Call Summary",
             icon: FiPhoneCall,
             control: permissions.Summary ?? false
+          },
+          {
+            to: "/staff/reports/assigned-customers",
+            label: "My Assigned Customers",
+            icon: FiPhoneCall,
+            control: true
           },
           {
             to: "/staff/reports/expiry-register",

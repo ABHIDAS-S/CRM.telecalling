@@ -1,5 +1,6 @@
 
 import { useEffect, useState, useRef } from "react"
+import { createPortal } from "react-dom"
 import { PropagateLoader } from "react-spinners"
 import { CiEdit } from "react-icons/ci"
 import MyDatePicker from "../../../components/common/MyDatePicker"
@@ -33,23 +34,32 @@ import {
   History,
   ChevronDown,
   ChevronRight,
-  X
+  X,
+  MapPin,
+  Hash,
+  Building2,
+  Globe2,
+  Landmark
 } from "lucide-react"
+
 const ExpiredCustomer = () => {
   const [selectedCustomer, setSelectedCustomer] = useState(null)
   const [dates, setDates] = useState({ startDate: "", endDate: "" })
   const [noofCalls, setnoofCalls] = useState([])
   const [searchTerm, setSearchTerm] = useState("")
-  const [searchList, setSearchList] = useState([])
+  const [debouncedSearch, setDebouncedSearch] = useState("")
+  const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 0 })
   const [hasMounted, setHasMounted] = useState(false)
   const [showFullAddress, setShowFullAddress] = useState({})
   const [user, setUser] = useState(null)
   const [Calls, setCalls] = useState([])
   const [callList, setCallList] = useState([])
   const [expiryFilterType, setExpiryFilterType] = useState("amc")
-  console.log(expiryFilterType)
   const [cachedcallsummary, setcachedcallsummary] = useState([])
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [isDetailLoading, setIsDetailLoading] = useState(false)
+  const [isCustomerDetailsExpanded, setIsCustomerDetailsExpanded] = useState(false)
+  const [activeNameTooltip, setActiveNameTooltip] = useState(null)
   const [individualData, setIndividualData] = useState([])
   const [branch, setBranch] = useState([])
   const [expiredCustomerId, setExpiredCustomerId] = useState([])
@@ -59,7 +69,6 @@ const ExpiredCustomer = () => {
   const [userBranchId, setUserBranchId] = useState([])
   const [isToggled, setIsToggled] = useState(false)
   const [isCallsToggled, setIscallsToggled] = useState(false)
-  console.log(isCallsToggled)
   const [loading, setLoading] = useState(false)
   const [selectedBranch, setSelectedBranch] = useState("All")
   const [selectedCompanyBranch, setselectedCompanyBranch] = useState(null)
@@ -73,7 +82,6 @@ const ExpiredCustomer = () => {
   const [selectedYear, setSelectedYear] = useState(String(now.getFullYear()))
   const [periodMode, setperiodMode] = useState("all")
   const [targetData, settargetData] = useState([])
-  console.log(targetData)
   const [performanceopenModal, setperformanceOpenModal] = useState(false)
   const [productlist, setproductList] = useState([])
   const [activeUserId, setActiveUserId] = useState(null)
@@ -86,10 +94,8 @@ const ExpiredCustomer = () => {
     selectedCompanyBranch &&
       `/product/getallbranchProduct?branch=${selectedCompanyBranch}`
   )
-  console.log(expiredCustomerList)
   useEffect(() => {
     if (selectedCategory) {
-      console.log("jj")
       const Datas = targetData?.userWiseResults
 
       const filteredList = branchProduct
@@ -102,21 +108,11 @@ const ExpiredCustomer = () => {
             ) || String(item.category_id) === String(selectedCategory?.Id)
         )
         .map((item) => item.productName || item.serviceName)
-      console.log(filteredList)
       setproductList(filteredList)
-      console.log("J")
-      console.log(targetData)
-
-      console.log("hhh")
-
-      console.log(Datas)
-      console.log("hhhh")
 
       const filteredselectedCategory = Datas.flatMap(
         (user) => user.categories || []
       ).filter((item) => item.categoryId === selectedCategory?.Id)
-      console.log(filteredselectedCategory)
-      console.log("Hh")
       const summary = filteredselectedCategory.reduce(
         (acc, cur) => {
           acc.target += Number(cur.target || 0)
@@ -126,12 +122,8 @@ const ExpiredCustomer = () => {
         },
         { target: 0, achieved: 0, balance: 0 }
       )
-      console.log("hhh")
       setselectedDataPopup(summary)
-      console.log(filteredselectedCategory && filteredselectedCategory.length)
       if (filteredselectedCategory && filteredselectedCategory.length) {
-        console.log("hh")
-        console.log(filteredselectedCategory)
         setacheivedProducts((prev) => [
           ...prev,
           ...filteredselectedCategory.flatMap((item) =>
@@ -146,7 +138,6 @@ const ExpiredCustomer = () => {
       }
     }
   }, [targetData])
-  console.log("hhh")
   useEffect(() => {
     const now = new Date()
 
@@ -171,7 +162,6 @@ const ExpiredCustomer = () => {
         { id: branch.branch_id, branchName: branch.branchName }
       ])
     )
-    console.log(user.selected[0].branch_id)
     setselectedCompanyBranch(user.selected[0].branch_id)
     setUser(user)
   }, [])
@@ -260,40 +250,16 @@ const ExpiredCustomer = () => {
   }, [])
 
   useEffect(() => {
-    if (searchTerm) {
-      const delay = setTimeout(() => {
-        const filtered = (
-          isCallsToggled ? expiredCustomerCalls : expiredCustomerList
-        ).filter((item) =>
-          String(item.customerName)
-            .toLowerCase()
-            .includes(searchTerm.toLowerCase())
-        )
-        if (isCallsToggled) {
-          setExpiredCustomerCalls(filtered)
-        } else {
-          console.log("hhh")
-          setexpiryRegisterList(filtered)
-        }
-        setSearchList(filtered)
-        // setexpiryRegisterList(filtered)
-      }, 300)
-      return () => clearTimeout(delay)
-    } else {
-      if (isCallsToggled) {
-        setExpiredCustomerCalls(cachedcallsummary)
-      } else {
-        console.log("h")
-        console.log(cachedcustomerSummary)
-        setexpiryRegisterList(cachedcustomerSummary)
-      }
-    }
+    const timeout = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim())
+      setPagination((current) => ({ ...current, page: 1 }))
+    }, 300)
+    return () => clearTimeout(timeout)
   }, [searchTerm])
 
   useEffect(() => {
-    console.log(hasMounted)
     if (!hasMounted) return
-    console.log("hhhh")
+    const controller = new AbortController()
     const fetchExpiryRegisterList = async () => {
       try {
         let endpoint = ""
@@ -301,7 +267,6 @@ const ExpiredCustomer = () => {
         let payload = null // Initialize payload as null (for GET request)
 
         if (isCallsToggled) {
-          console.log("hhhhddd")
           // When calls are toggled, use POST request and send expiredCustomerIds as the payload
           endpoint = "/customer/getallExpiredCustomerCalls"
           payload = {
@@ -313,16 +278,27 @@ const ExpiredCustomer = () => {
           } // Send as body in POST request
           method = "post" // Change method to POST
         } else {
-          console.log("dd")
-          endpoint = isToggled
-            ? `/customer/getallExpiryregisterCustomer?nextmonthReport=${isToggled}&filterType=${expiryFilterType}`
-            : `/customer/getallExpiryregisterCustomer?startDate=${dates.startDate}&endDate=${dates.endDate}&filterType=${expiryFilterType}`
+          const params = new URLSearchParams({
+            filterType: expiryFilterType,
+            page: String(pagination.page),
+            limit: "25",
+            search: debouncedSearch
+          })
+          if (isToggled) params.set("nextmonthReport", "true")
+          else {
+            params.set("startDate", dates.startDate)
+            params.set("endDate", dates.endDate)
+          }
+          if (selectedBranch !== "All") params.set("branchId", selectedBranch)
+          endpoint = `/customer/getallExpiryregisterCustomer?${params.toString()}`
           // When calls are not toggled, use GET request without a payload
           // endpoint = "/customer/getallExpiryregisterCustomer"
         }
 
         // Make the API request using either GET or POST
-        const response = await api[method](endpoint, payload)
+        const response = method === "get"
+          ? await api.get(endpoint, { signal: controller.signal })
+          : await api.post(endpoint, payload, { signal: controller.signal })
 
         const data = response.data
         if (data) {
@@ -342,22 +318,15 @@ const ExpiredCustomer = () => {
             }
           } else {
             setcachedcustomerSummary(data.data)
-            if (selectedBranch === "All") {
-              console.log("hh")
-              console.log(data.data)
-              const fil = data.data.filter(
-                (itm) => itm.customerName === "JAWA POLYMERS"
-              )
-              console.log(fil)
-              setexpiryRegisterList(data.data)
-            } else {
-              const filtered = data.data.filter((customer) =>
-                customer.selected.some((selection) =>
-                  selectedBranch.includes(selection.branch_id)
-                )
-              )
-              setexpiryRegisterList(filtered)
-            }
+            setexpiryRegisterList(data.data)
+            setPagination((current) => {
+              const next = { ...current, ...(data.pagination || {}) }
+              return current.page === next.page &&
+                current.total === next.total &&
+                current.totalPages === next.totalPages
+                ? current
+                : next
+            })
 
             const expiredCustomerIds = data.data.map((customer) => customer._id)
             setExpiredCustomerId(expiredCustomerIds)
@@ -365,6 +334,7 @@ const ExpiredCustomer = () => {
           setLoading(false)
         }
       } catch (error) {
+        if (error.name === "CanceledError" || error.code === "ERR_CANCELED") return
         setLoading(false)
         console.error("Error fetching user list:", error)
       }
@@ -376,14 +346,9 @@ const ExpiredCustomer = () => {
       setCallList([])
       setexpiryRegisterList([])
     }
-  }, [isCallsToggled, isToggled, dates, userBranchId, expiryFilterType])
+    return () => controller.abort()
+  }, [isCallsToggled, isToggled, dates, userBranchId, expiryFilterType, debouncedSearch, pagination.page, selectedBranch])
   useEffect(() => {
-    if (isModalOpen && selectedCustomer) {
-      const selectedCustomerData = expiredCustomerList.find(
-        (customer) => customer._id === selectedCustomer
-      )
-      setIndividualData(selectedCustomerData)
-    }
     if (isModalOpen && selectedCustomer && isCallsToggled) {
       const customerData = callList
         .filter((customer) => customer._id === selectedCustomer) // Filter for the selected customer
@@ -560,11 +525,6 @@ const ExpiredCustomer = () => {
   }
   const handleMoreClick = (id, name) => {
     const Datas = targetData?.userWiseResults
-    console.log(id)
-    console.log(name)
-    console.log("hh")
-    console.log("abhi")
-    console.log(branchProduct)
     const filteredList = branchProduct
       .filter(
         (item) =>
@@ -573,17 +533,12 @@ const ExpiredCustomer = () => {
           ) || String(item.category_id) === String(id)
       )
       .map((item) => item.productName || item.serviceName)
-    console.log(filteredList)
     setproductList(filteredList)
     setselectedCategory({ Id: id, categoryName: name })
-    console.log("J")
-    console.log(targetData)
-    console.log(user?._id)
 
     const filteredselectedCategory = Datas.flatMap(
       (user) => user.categories || []
     ).filter((item) => item.categoryId === id)
-    console.log("Hh")
     const summary = filteredselectedCategory.reduce(
       (acc, cur) => {
         acc.target += Number(cur.target || 0)
@@ -593,9 +548,7 @@ const ExpiredCustomer = () => {
       },
       { target: 0, achieved: 0, balance: 0 }
     )
-    console.log("hhh")
     setselectedDataPopup(summary)
-    console.log(filteredselectedCategory && filteredselectedCategory.length)
     if (filteredselectedCategory && filteredselectedCategory.length) {
       setacheivedProducts((prev) => [
         ...prev,
@@ -626,15 +579,27 @@ const ExpiredCustomer = () => {
     setIsToggled(false)
   }
 
-  const openModal = (id) => {
+  const openModal = async (id) => {
     setSelectedCustomer(id)
-
     setIsModalOpen(true)
+    if (isCallsToggled) return
+    setIsDetailLoading(true)
+    try {
+      const response = await api.get(
+        `/customer/getallExpiryregisterCustomer?customerId=${id}`
+      )
+      setIndividualData(response.data.data)
+    } catch (error) {
+      console.error("Unable to load customer details", error)
+    } finally {
+      setIsDetailLoading(false)
+    }
   }
 
   const closeModal = () => {
     setIsModalOpen(false)
     setSelectedCustomer(null)
+    setIndividualData([])
   }
   const EXPIRY_FILTER_OPTIONS = [
     { value: "all", label: "All Expiry Types", hint: "Show every date column" },
@@ -679,6 +644,44 @@ const ExpiredCustomer = () => {
   const hasData = isCallsToggled
     ? expiredCustomerCalls?.length > 0
     : expiredCustomerList?.length > 0
+  const customerDetailFields = [
+    { label: "Customer Name", value: individualData.customerName, Icon: User, tone: "bg-blue-50 text-blue-500" },
+    { label: "Pincode", value: individualData.pincode, Icon: Hash, tone: "bg-violet-50 text-violet-500" },
+    { label: "City", value: individualData.city, Icon: Building2, tone: "bg-orange-50 text-orange-500" },
+    { label: "Email", value: individualData.email, Icon: Mail, tone: "bg-emerald-50 text-emerald-500" },
+    { label: "Address 1", value: individualData.address1, Icon: MapPin, tone: "bg-pink-50 text-pink-500" },
+    { label: "Mobile No", value: individualData.mobile, Icon: Phone, tone: "bg-green-50 text-green-500" },
+    { label: "Address 2", value: individualData.address2, Icon: MapPin, tone: "bg-blue-50 text-blue-500" },
+    { label: "State", value: individualData.state, Icon: Building2, tone: "bg-sky-50 text-sky-500" },
+    { label: "Country", value: individualData.country, Icon: Globe2, tone: "bg-orange-50 text-orange-500" },
+    { label: "Landline No", value: individualData.landline, Icon: Phone, tone: "bg-pink-50 text-pink-500" },
+    { label: "Status", value: individualData.isActive ? "Active" : "Inactive", Icon: Landmark, tone: "bg-amber-50 text-amber-500" }
+  ]
+  const renderNameTooltip = (value, align = "left") => {
+    const text = value || "N/A"
+    const showTooltip = (event) => {
+      const rect = event.currentTarget.getBoundingClientRect()
+      setActiveNameTooltip({
+        text,
+        x: event.clientX || rect.left,
+        y: event.clientY || rect.bottom
+      })
+    }
+
+    return (
+      <span
+        className={`block w-full max-w-[12rem] cursor-pointer truncate focus:outline-none ${align === "center" ? "mx-auto" : ""}`}
+        tabIndex={0}
+        onMouseEnter={showTooltip}
+        onMouseMove={showTooltip}
+        onMouseLeave={() => setActiveNameTooltip(null)}
+        onFocus={showTooltip}
+        onBlur={() => setActiveNameTooltip(null)}
+      >
+        {text}
+      </span>
+    )
+  }
   return (
     <div className="h-full bg-[#ADD8E6] overflow-hidden">
       <div className="flex h-full flex-row">
@@ -689,32 +692,39 @@ const ExpiredCustomer = () => {
               color="#4A90E2" // Change color as needed
             />
           )}
-          <div className="flex flex-col flex-1 bg-[#ADD8E6]">
-            <div className="">
-              <div className="w-full   sticky top-0 z-20 shadow-sm pb-3">
-                {/* Page Heading */}
+          <div className="flex min-h-0 flex-1 flex-col bg-[#ADD8E6]">
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="w-full shrink-0 sticky top-0 z-20 px-3 pb-1 pt-1">
+                <div className="rounded-lg border border-white/70 bg-white/90 p-2 shadow-[0_8px_22px_rgba(15,23,42,0.07)] backdrop-blur">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-gradient-to-br from-indigo-500 to-blue-600 text-white shadow-md shadow-blue-500/20">
+                        <Calendar size={14} />
+                      </span>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <h1 className="truncate text-sm font-bold text-slate-900 md:text-base">
+                          {isToggled
+                            ? isCallsToggled
+                              ? "Upcoming Month Expired Customer Calls"
+                              : "Upcoming Month Expired Customers"
+                            : isCallsToggled
+                              ? "Expired Customer Calls"
+                              : "Expired Customers"}
+                        </h1>
+                        <span className="hidden shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 xl:inline">Renewal report</span>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-blue-100 bg-blue-50 px-2 py-1">
+                      <span className="h-1.5 w-1.5 rounded-full bg-blue-500 shadow-[0_0_0_3px_rgba(59,130,246,0.14)]" />
+                      <div>
+                        <p className="text-[9px] font-semibold uppercase tracking-wide text-blue-600">{isCallsToggled ? "Calls" : "Customers"}</p>
+                        <p className="text-sm font-bold leading-4 text-blue-950">{isCallsToggled ? expiredCustomerCalls.length : pagination.total}</p>
+                      </div>
+                    </div>
+                  </div>
 
-                <h1 className="text-sm md:text-xl font-semibold  bg-clip-text text-black ml-2">
-                  {isToggled
-                    ? isCallsToggled
-                      ? "Upcoming Month Expired Customer Calls"
-                      : "Upcoming Month Expired Customer's"
-                    : isCallsToggled
-                      ? "Expired Customer Calls"
-                      : "Expired Customer's"}
-                </h1>
-
-                <div className="mx-3">
-                  <span className="text-blue-500">
-                    Count:{" "}
-                    {isCallsToggled
-                      ? expiredCustomerCalls.length
-                      : expiredCustomerList.length}
-                  </span>
-                </div>
-
-                {/* Responsive filter grid: avoids squeezing controls beside the sidebar. */}
-                <div className="grid w-full grid-cols-1 gap-2 px-3 sm:grid-cols-2 xl:grid-cols-[12rem_minmax(12rem,1fr)_minmax(24rem,1.35fr)_auto]">
+                  <div className="mt-1 border-t border-slate-100 pt-1">
+                    <div className="grid w-full grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-[12rem_minmax(12rem,1fr)_minmax(24rem,1.35fr)_auto]">
                     <div className="min-w-0">
                       <BranchDropdown
                         branches={userBranch}
@@ -728,7 +738,7 @@ const ExpiredCustomer = () => {
                     <label className="relative flex min-w-0 flex-col gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       Search
                       <svg
-                        className="absolute bottom-3 left-3 h-4 w-4 text-gray-400"
+                        className="absolute bottom-2.5 left-3 h-4 w-4 text-gray-400"
                         fill="none"
                         viewBox="0 0 24 24"
                         stroke="currentColor"
@@ -744,7 +754,7 @@ const ExpiredCustomer = () => {
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                         placeholder="Search customers..."
-                        className="h-10 w-full rounded-lg border border-gray-300 bg-white py-1.5 pl-10 pr-4 text-sm normal-case tracking-normal shadow-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-100"
+                        className="h-8 w-full rounded-md border border-gray-300 bg-white py-1 pl-10 pr-4 text-sm normal-case tracking-normal shadow-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-100"
                       />
                     </label>
 
@@ -762,7 +772,7 @@ const ExpiredCustomer = () => {
                     {/* Filter Icon Button */}
                     <button
                       onClick={toggleFilter}
-                      className="flex h-10 w-full items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 text-gray-700 shadow-sm transition-colors hover:bg-gray-50 hover:text-gray-900 xl:w-auto"
+                      className="flex h-8 w-full items-center justify-center gap-1 rounded-md border border-gray-300 bg-white px-3 text-gray-700 shadow-sm transition-colors hover:bg-gray-50 hover:text-gray-900 xl:w-auto"
                     >
                       <svg
                         className="w-5 h-5"
@@ -912,16 +922,18 @@ const ExpiredCustomer = () => {
                       </div>
                     )}
                   </div>
+                    </div>
+                  </div>
                 </div>
               </div>
              
-              <div className="w-full mt-6 px-3">
+              <div className="mt-2 flex min-h-0 flex-1 flex-col px-3 pb-3">
                 {!hasData ? (
                   <NoDataAvailable />
                 ) : (
-                  <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                    <div className="overflow-x-auto lg:max-h-[440px] md:max-h-[390px] overflow-y-auto">
-                      <table className="min-w-full text-sm text-left border-collapse">
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                    <div className="min-h-0 flex-1 overflow-auto">
+                      <table className="min-w-max whitespace-nowrap border-collapse text-sm text-left [&_tbody_td]:!py-2 [&_thead_th]:!py-2.5">
                         <thead className="sticky top-0 z-10">
                           {isCallsToggled &&
                           expiredCustomerCalls?.length > 0 ? (
@@ -1136,13 +1148,13 @@ const ExpiredCustomer = () => {
                                     className="bg-white hover:bg-slate-50 transition-colors duration-150"
                                   >
                                     <td className="px-5 py-3 text-slate-800 font-medium">
-                                      {customer.customerName || "N/A"}
+                                      {renderNameTooltip(customer.customerName)}
                                     </td>
                                     <td className="px-5 py-3 text-center text-slate-600 tabular-nums">
                                       {customer.mobile || "N/A"}
                                     </td>
                                     <td className="px-5 py-3 text-center text-slate-600">
-                                      {item.productName || "N/A"}
+                                      {renderNameTooltip(item.productName, "center")}
                                     </td>
                                     <td className="px-5 py-3 text-center text-slate-600">
                                       {item.licensenumber || "N/A"}
@@ -1235,9 +1247,9 @@ const ExpiredCustomer = () => {
                                     <td className="px-5 py-3 text-center">
                                       <button
                                         onClick={() => openModal(customer._id)}
-                                        className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition-colors"
+                                        className="inline-flex whitespace-nowrap items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition-colors"
                                       >
-                                        View Details
+                                        Details
                                       </button>
                                     </td>
                                   </tr>
@@ -1257,6 +1269,31 @@ const ExpiredCustomer = () => {
                         </tbody>
                       </table>
                     </div>
+                    {!isCallsToggled && pagination.totalPages > 1 && (
+                      <div className="flex shrink-0 items-center justify-between border-t border-slate-100 px-4 py-3 text-sm">
+                        <span className="text-slate-500">
+                          Page {pagination.page} of {pagination.totalPages}
+                        </span>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={pagination.page <= 1}
+                            onClick={() => setPagination((value) => ({ ...value, page: value.page - 1 }))}
+                            className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 hover:bg-slate-50"
+                          >
+                            Previous
+                          </button>
+                          <button
+                            type="button"
+                            disabled={pagination.page >= pagination.totalPages}
+                            onClick={() => setPagination((value) => ({ ...value, page: value.page + 1 }))}
+                            className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 hover:bg-slate-50"
+                          >
+                            Next
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1266,93 +1303,66 @@ const ExpiredCustomer = () => {
       </div>
 
       {isModalOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 h-screen">
-          <div className="container mx-auto  p-8  h-screen">
-            <div className="w-auto  bg-white shadow-lg rounded p-8  h-full flex-col ">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-sm">
+          <div className="w-full max-w-7xl">
+            <div className="flex max-h-[calc(100vh-1.5rem)] flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl ring-1 ring-black/10">
               {!isCallsToggled && (
                 <>
-                  <div className="flex justify-center text-2xl font-semibold ">
-                    <h1 className="text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 via-red-500 to-pink-600">
-                      Expired Customer
-                    </h1>
+                  <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5 py-4 sm:px-7">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><User size={20} /></span>
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-indigo-600">Customer profile</p>
+                        <h1 className="mt-1 text-xl font-bold text-slate-900">Expired Customer Details</h1>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 ring-1 ring-amber-200">Expiry review</span>
                   </div>
 
-                  {/* <Tiles datas={registeredcalllist?.alltokens} /> */}
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 m-5 bg-[#4888b9] shadow-md rounded p-5">
-                    <div className="">
-                      <h4 className="text-md font-bold text-white">
-                        Customer Name
-                      </h4>
-                      <p className="text-white">
-                        {individualData.customerName}
-                      </p>
-                    </div>
-                    <div className="">
-                      <h4 className="text-md font-bold text-white">Email</h4>
-                      <p className="text-white">{individualData.email}</p>
-                    </div>
-                    <div className="">
-                      <h4 className="text-md font-bold text-white">Mobile</h4>
-                      <p className="text-white">{individualData.mobile}</p>
-                    </div>
-                    <div className=" ">
-                      <h4 className="text-md font-bold text-white">
-                        Address 1
-                      </h4>
-                      <p className="text-white">{individualData.address1}</p>
-                    </div>
-                    <div className="">
-                      <h4 className="text-md font-bold text-white">
-                        Address 2
-                      </h4>
-                      <p className="text-white">{individualData.address2}</p>
-                    </div>
-                    <div className="">
-                      <h4 className="text-md font-bold text-white">City</h4>
-                      <p className="text-white">{individualData.city}</p>
-                    </div>
-                    <div className="">
-                      <h4 className="text-md font-bold text-white">State</h4>
-                      <p className="text-white">{individualData.state}</p>
-                    </div>
-                    <div className=" ">
-                      <h4 className="text-md font-bold text-white">Country</h4>
-                      <p className="text-white">{individualData.country}</p>
-                    </div>
-                    <div className="">
-                      <h4 className="text-md font-bold text-white">Pincode</h4>
-                      <p className="text-white">{individualData.pincode}</p>
-                    </div>
-                    <div className="">
-                      <h4 className="text-md font-bold text-white">Landline</h4>
-                      <p className="text-white">
-                        {individualData.landline || "N/A"}
-                      </p>
-                    </div>
-                    <div className="">
-                      <h4 className="text-md font-bold text-white">Status</h4>
-                      <p
-                        className={` ${
-                          individualData.isActive
-                            ? "text-green-500"
-                            : "text-red-500"
-                        }`}
+                  <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+                  {isDetailLoading ? (
+                    <div className="flex min-h-0 flex-1 items-center justify-center text-sm font-medium text-slate-500">Loading customer details…</div>
+                  ) : <>
+                  <section className="shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                    <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+                      <div>
+                        <h2 className="text-sm font-semibold text-slate-800">Customer Summary</h2>
+                        <p className="text-xs text-slate-500">Basic customer information</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsCustomerDetailsExpanded((value) => !value)}
+                        className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700"
                       >
-                        {individualData.isActive ? "Active" : "Inactive"}
-                      </p>
+                        {isCustomerDetailsExpanded ? "Hide Details" : "Show Details"}
+                      </button>
                     </div>
-                  </div>
+                    {isCustomerDetailsExpanded && (
+                      <div className="grid grid-cols-1 gap-2.5 p-4 sm:grid-cols-2 lg:grid-cols-4">
+                        {customerDetailFields.map(({ label, value, Icon, tone }) => (
+                          <div key={label} className="flex min-h-[64px] items-start gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                            <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-md ${tone}`}>
+                              <Icon size={15} />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs text-slate-500">{label}</p>
+                              <p className="mt-1 break-words text-sm font-medium text-slate-800">{value || "N/A"}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
 
-                  <div className="mt-6 w-lg ">
-                    <div className="mb-2 ml-5">
-                      <h3 className="text-lg font-medium text-gray-900">
+                  <div className="mt-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="text-base font-bold text-slate-900">
                         Product Details List
                       </h3>
-                      {/* <button onClick={fetchData}>update</button>c */}
                     </div>
-                    <div className="m-5 w-lg max-h-30 overflow-x-auto text-center overflow-y-auto">
-                      <table className=" m-w-full divide-y divide-gray-200 shadow">
-                        <thead className="sticky  top-0 z-30 bg-green-300">
+                    <div className="max-h-[42vh] overflow-auto rounded-xl border border-slate-200 bg-white text-center shadow-sm">
+                      <table className="min-w-max w-full divide-y divide-slate-200 [&_th]:!px-3 [&_th]:!py-1.5 [&_td]:!px-3 [&_td]:!py-1.5">
+                        <thead className="sticky top-0 z-30 bg-green-300 shadow-sm">
                           <tr>
                             <th className="px-4 py-3  text-xs font-medium text-gray-500 uppercase tracking-wider">
                               NO.
@@ -1492,6 +1502,8 @@ const ExpiredCustomer = () => {
                         </tbody>
                       </table>
                     </div>
+                  </div>
+                  </>}
                   </div>
                 </>
               )}
@@ -1740,12 +1752,12 @@ const ExpiredCustomer = () => {
                 </>
               )}
 
-              <div className="flex justify-center items-center mt-8 ">
+              <div className="flex shrink-0 justify-end border-t border-slate-200 bg-white px-5 py-4 sm:px-7">
                 <button
-                  className="bg-gradient-to-r from-red-500 via-orange-500 to-yellow-500 px-4 py-2 text-white rounded-lg  hover:from-purple-500 hover:via-pink-500 hover:to-red-500"
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700"
                   onClick={closeModal}
                 >
-                  CLOSE
+                  Close
                 </button>
               </div>
             </div>
@@ -1798,6 +1810,17 @@ const ExpiredCustomer = () => {
         handleSelectedUser={handleSelectedUser}
         activeUserId={activeUserId}
       />
+      {activeNameTooltip &&
+        createPortal(
+          <div
+            role="tooltip"
+            className="pointer-events-none fixed z-[9999] max-w-xs rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium leading-relaxed text-white shadow-xl ring-1 ring-slate-700/60"
+            style={{ left: activeNameTooltip.x + 12, top: activeNameTooltip.y + 12 }}
+          >
+            {activeNameTooltip.text}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

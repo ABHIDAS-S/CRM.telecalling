@@ -1673,7 +1673,8 @@ export const CustomerRegister = async (req, res) => {
 
     return res.status(200).json({
       status: true,
-      message: "Customer created successfully"
+      message: "Customer created successfully",
+      customer: customerdata
     })
   } catch (error) {
     console.log("error:", error)
@@ -3504,8 +3505,27 @@ export const customerCallRegistration = async (req, res) => {
   try {
     const { customerid, customer, branchName = {}, username } = req.query // Get customerid from query
 
-    const calldata = req.body // Assuming calldata is sent in the body
-    const emailsend = calldata.formdata.emailSend
+    const calldata = req.body || {} // Assuming calldata is sent in the body
+    const validBranchNames = [
+      ...new Set(
+        (Array.isArray(calldata.branchName)
+          ? calldata.branchName
+          : [calldata.branchName])
+          .filter((value) => typeof value === "string")
+          .map((value) => value.trim())
+          .filter(Boolean)
+      )
+    ]
+
+    if (!validBranchNames.length) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid branch is required to save a call"
+      })
+    }
+
+    calldata.branchName = validBranchNames
+    const emailsend = calldata.formdata?.emailSend
 
 
     // Convert attendedBy.callerId to ObjectId
@@ -3606,6 +3626,7 @@ export const customerCallRegistration = async (req, res) => {
 
           callToUpdate.formdata.solution = calldata.formdata.solution
           callToUpdate.formdata.status = calldata.formdata.status
+          callToUpdate.formdata.googleReview = calldata.formdata.googleReview || "no"
           let existingAttendedBy = callToUpdate.formdata.attendedBy;
 
           // Convert to array if it's a string
@@ -3636,7 +3657,7 @@ export const customerCallRegistration = async (req, res) => {
             : [calldata.branchName];
 
           // Save the updated document
-          const updatedCall = await user.save()
+          const updatedCall = await user.save({ validateBeforeSave: false })
 
           if (updatedCall) {
             const Id = calldata.formdata.attendedBy.callerId
@@ -3945,7 +3966,7 @@ export const customerCallRegistration = async (req, res) => {
         }
         // console.log("calldata", calldata)
         user.callregistration.push(calldata)
-        const updatedCall = await user.save()
+        const updatedCall = await user.save({ validateBeforeSave: false })
         const Id = calldata.formdata.attendedBy.callerId
 
         if (updatedCall) {
@@ -4806,13 +4827,41 @@ export const GetCallRegister = async (req, res) => {
   }
 }
 export const GetAllExpiryRegister = async (req, res) => {
-  const { nextmonthReport, startDate, endDate, filterType = "all", productId } = req.query
-
-  console.log("filtertype", filterType)
-  console.log("startdate", startDate)
-  console.log("enddate", endDate)
-  console.log("productId", productId)
+  const {
+    nextmonthReport,
+    startDate,
+    endDate,
+    filterType = "all",
+    productId,
+    customerId,
+    search = "",
+    branchId,
+    page = 1,
+    limit = 25,
+    sortBy = "customerName",
+    sortOrder = "asc"
+  } = req.query
   try {
+    if (customerId) {
+      if (!mongoose.Types.ObjectId.isValid(customerId)) {
+        return res.status(400).json({ message: "Invalid customer id" })
+      }
+
+      const customer = await Customer.findById(customerId)
+        .select("customerName email mobile address1 address2 city state country pincode landline selected")
+        .populate({
+          path: "selected.product_id",
+          select: "shortName productName productorservicetype"
+        })
+        .lean()
+
+      if (!customer) {
+        return res.status(404).json({ message: "Customer not found" })
+      }
+
+      return res.status(200).json({ data: customer })
+    }
+
     let startOfNextMonth
     let endOfNextMonth
 
@@ -4842,6 +4891,11 @@ export const GetAllExpiryRegister = async (req, res) => {
     const selectedProductId =
       productId && mongoose.Types.ObjectId.isValid(productId)
         ? new mongoose.Types.ObjectId(productId)
+        : null
+
+    const selectedBranchId =
+      branchId && branchId !== "All" && mongoose.Types.ObjectId.isValid(branchId)
+        ? new mongoose.Types.ObjectId(branchId)
         : null
 
     let elemMatch = {}
@@ -4888,14 +4942,38 @@ export const GetAllExpiryRegister = async (req, res) => {
         }
     }
 
-    const customers = await Customer.find({
-      selected: {
-        $elemMatch: elemMatch
-      }
-    }).populate({
-      path: "selected.product_id",
-      select: "shortName productName productorservicetype"
-    })
+    if (selectedBranchId) elemMatch.branch_id = selectedBranchId
+
+    const customerMatch = {
+      selected: { $elemMatch: elemMatch },
+      ...(search.trim()
+        ? {
+            $or: [
+              { customerName: { $regex: search.trim(), $options: "i" } },
+              { mobile: { $regex: search.trim(), $options: "i" } }
+            ]
+          }
+        : {})
+    }
+    const safePage = Math.max(Number.parseInt(page, 10) || 1, 1)
+    const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 25, 1), 100)
+    const allowedSorts = new Set(["customerName", "mobile", "createdAt"])
+    const safeSort = allowedSorts.has(sortBy) ? sortBy : "customerName"
+    const direction = sortOrder === "desc" ? -1 : 1
+
+    const [total, customers] = await Promise.all([
+      Customer.countDocuments(customerMatch),
+      Customer.find(customerMatch)
+        .select("customerName mobile email address1 address2 city state country pincode landline selected")
+        .sort({ [safeSort]: direction, _id: 1 })
+        .skip((safePage - 1) * safeLimit)
+        .limit(safeLimit)
+        .populate({
+          path: "selected.product_id",
+          select: "shortName productName productorservicetype"
+        })
+        .lean()
+    ])
 
     const expiredCustomers = customers.map((customer) => {
       const selected = customer.selected
@@ -4997,21 +5075,22 @@ export const GetAllExpiryRegister = async (req, res) => {
         })
 
       return {
-        ...customer.toObject(),
+        _id: customer._id,
+        customerName: customer.customerName,
+        mobile: customer.mobile,
         selected
       }
     })
 
-    if (expiredCustomers.length > 0) {
-      return res.status(200).json({
-        message: "Customers found with expiry",
-        data: expiredCustomers
-      })
-    }
-
-    return res.status(404).json({
-      message: "No customers with expired Dates",
-      data: []
+    return res.status(200).json({
+      message: expiredCustomers.length ? "Customers found with expiry" : "No customers with expired dates",
+      data: expiredCustomers,
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.ceil(total / safeLimit)
+      }
     })
   } catch (error) {
     console.log("error:", error.message)
@@ -5469,6 +5548,7 @@ export const existsameCallnote = async (req, res) => {
 export const Getallcallregistrationlist = async (req, res) => {
   try {
     const branchName = String(req.query.branchName || "").trim();
+    const normalizedBranchName = branchName.toLowerCase();
     // Build the current calendar day in IST.  A call at 04:00 IST is still
     // on the previous UTC date, so using a UTC midnight boundary hides it.
     const istOffsetMs = 5.5 * 60 * 60 * 1000;
@@ -5481,7 +5561,10 @@ export const Getallcallregistrationlist = async (req, res) => {
     // and online calls.  Older solved calls must not be loaded into the UI.
     const match = { "callregistration.0": { $exists: true } };
     if (branchName) {
-      match["callregistration.branchName"] = branchName;
+      match["callregistration.branchName"] = {
+        $regex: `^${branchName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`,
+        $options: "i"
+      };
     }
 
     let aggregated = await CallRegistration.aggregate([
@@ -5497,7 +5580,34 @@ export const Getallcallregistrationlist = async (req, res) => {
               cond: {
                 $and: [
                   ...(branchName
-                    ? [{ $in: [branchName, { $ifNull: ["$$cr.branchName", []] }] }]
+                    ? [{
+                        $in: [
+                          normalizedBranchName,
+                          {
+                            $map: {
+                              input: {
+                                $cond: {
+                                  if: { $isArray: "$$cr.branchName" },
+                                  then: "$$cr.branchName",
+                                  else: {
+                                    $cond: {
+                                      if: { $eq: ["$$cr.branchName", null] },
+                                      then: [],
+                                      else: ["$$cr.branchName"]
+                                    }
+                                  }
+                                }
+                              },
+                              as: "branch",
+                              in: {
+                                $toLower: {
+                                  $trim: { input: "$$branch" }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }]
                     : []),
                   {
                     $or: [

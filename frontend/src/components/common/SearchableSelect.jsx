@@ -6,7 +6,8 @@ export const SearchableSelect = ({
   onChange,
   placeholder = "Select...",
   disabled = false,
-  error
+  error,
+  compact = false
 }) => {
   const [open, setOpen] = useState(false);
 console.log(open)
@@ -39,7 +40,7 @@ console.log(open)
         type="button"
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
-        className={`w-full flex items-center justify-between px-4 py-2.5 rounded-xl bg-white border text-left text-sm font-medium transition-all
+        className={`w-full flex items-center justify-between rounded-xl bg-white border text-left text-sm font-medium transition-all ${compact ? "h-9 px-3" : "px-4 py-2.5"}
           ${
             error
               ? "border-red-300 focus:ring-red-400"
@@ -59,7 +60,7 @@ console.log(open)
       </button>
 
       {open && !disabled && (
-        <div className="absolute z-30 mt-2 w-full bg-white rounded-xl shadow-xl border border-gray-100 overflow-hidden animate-[fadeIn_0.12s_ease-out]">
+        <div className="absolute z-[70] mt-2 w-full bg-white rounded-xl shadow-xl border border-gray-100 overflow-hidden animate-[fadeIn_0.12s_ease-out]">
           <div className="p-2 border-b border-gray-100 sticky top-0 bg-white">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
@@ -85,7 +86,7 @@ console.log(open)
                     setOpen(false);
                     setQuery("");
                   }}
-                  className={`w-full flex items-center justify-between px-4 py-2.5 text-sm text-left hover:bg-blue-50 transition-colors
+                  className={`w-full flex items-center justify-between px-3 ${compact ? "py-2" : "py-2.5"} text-sm text-left hover:bg-blue-50 transition-colors
                     ${
                       option.value === value
                         ? "bg-blue-50 text-blue-700 font-semibold"

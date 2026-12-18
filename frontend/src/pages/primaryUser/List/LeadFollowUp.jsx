@@ -50,6 +50,26 @@ const REFERENCE_QUERY_OPTIONS = {
   refetchOnWindowFocus: false
 }
 
+const to24HourTime = (hour, minute, period) => {
+  if (!hour) return ""
+  const normalizedHour = (Number(hour) % 12) + (period === "PM" ? 12 : 0)
+  return `${String(normalizedHour).padStart(2, "0")}:${minute || "00"}`
+}
+
+const to12HourTimeParts = (value) => {
+  const [rawHour, rawMinute = "00"] = String(value || "").split(":")
+  const hour = Number(rawHour)
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
+    return { hour: "", minute: "00", period: "AM" }
+  }
+
+  return {
+    hour: String(hour % 12 || 12).padStart(2, "0"),
+    minute: String(rawMinute).padStart(2, "0"),
+    period: hour >= 12 ? "PM" : "AM"
+  }
+}
+
 const LeadFollowUp = () => {
   const location = useLocation()
   const navigate = useNavigate()
@@ -173,6 +193,33 @@ const LeadFollowUp = () => {
   const [errors, setErrors] = useState({})
   const [demosubmitError, setDemofollowersubmitError] = useState({})
   const [showModal, setShowModal] = useState(false)
+  const [taggedLicenseNumber, setTaggedLicenseNumber] = useState("")
+  const [showAddPrimaryProduct, setShowAddPrimaryProduct] = useState(false)
+  const [addProductType, setAddProductType] = useState("Primaryproduct")
+  const [addingPrimaryProduct, setAddingPrimaryProduct] = useState(false)
+  const [primaryProductLicenseValidation, setPrimaryProductLicenseValidation] = useState({
+    checking: false,
+    duplicate: false,
+    message: ""
+  })
+  const [primaryProductForm, setPrimaryProductForm] = useState({
+    productId: "",
+    shortName: "",
+    licenseNumber: "",
+    softwareTrade: "",
+    applicationDate: new Date().toISOString().split("T")[0],
+    productAmount: "",
+    status: "Running",
+    taggedLicense: "",
+    nextDue: "",
+    nextDueAmount: ""
+  })
+  const [rndAllocation, setRndAllocation] = useState({
+    projectManager: "",
+    subject: "",
+    completionDate: "",
+    completionTime: ""
+  })
 
   const [debouncedValue, setDebouncedValue] = useState("")
   const [followupDateModal, setfollowupDateModal] = useState(false)
@@ -195,9 +242,28 @@ const LeadFollowUp = () => {
     followupType: "infollowup",
     Remarks: ""
   })
-  console.log(ownFollowUp)
-  console.log(pending)
-  console.log(checkedownfollowup)
+  const selectedLeadProduct = selectedData?.leadFor?.[0] || {}
+  const requiresTaggedLicense = (selectedData?.leadFor || []).some((item) =>
+    ["additionalservice", "enhancedservice", "enhancedproduct"].includes(
+      String(item?.productorservicetype || "").toLowerCase()
+    )
+  )
+  // Only an explicit `isPartner: true` exempts a customer from license
+  // tagging. Older records without this new field remain normal customers.
+  const isPartnerCustomer = selectedData?.customerName?.isPartner === true
+console.log(selectedData)
+  const eligibleLicenses = Array.from(
+    new Set(
+      (selectedData?.customerName?.selected || [])
+        .filter((item) =>
+          String(item?.productorservicetype || "").toLowerCase() ===
+          "primaryproduct"
+        )
+        .map((item) => String(item?.licensenumber || "").trim())
+        .filter(Boolean)
+    )
+  )
+
 
   const [demoData, setDemodata] = useState({
     demoallocatedTo: "",
@@ -238,6 +304,116 @@ const LeadFollowUp = () => {
     enabled: Boolean(selectedCompanyBranch),
     ...REFERENCE_QUERY_OPTIONS
   })
+  const branchProducts = Array.isArray(branchProduct?.data)
+    ? branchProduct.data
+    : Array.isArray(branchProduct)
+      ? branchProduct
+      : []
+  const primaryProductOptions = branchProducts.filter(
+    (product) =>
+      String(product?.productorservicetype || "").toLowerCase() ===
+      "primaryproduct" && product?.status !== "Inactive"
+  )
+  const additionalProductOptions = branchProducts.filter(
+    (product) =>
+      String(product?.productorservicetype || "").toLowerCase() ===
+      "additionalservice" && product?.status !== "Inactive"
+  )
+  const customerProductRows = Array.isArray(selectedData?.customerName?.selected)
+    ? selectedData.customerName.selected
+    : []
+  const customerPrimaryProducts = customerProductRows.filter(
+    (item) => String(item?.productorservicetype || "").toLowerCase() === "primaryproduct"
+  )
+  const customerAdditionalServices = customerProductRows.filter(
+    (item) => String(item?.productorservicetype || "").toLowerCase() === "additionalservice"
+  )
+  const softwareTrades = [
+    "Agriculture",
+    "Business Services",
+    "Computer Hardware Software",
+    "IT Services",
+    "Retail Trading",
+    "Wholesale Trading",
+    "Others"
+  ]
+  const selectedProductId =
+    selectedLeadProduct?.productorServiceId?._id ||
+    selectedLeadProduct?.productorServiceId ||
+    ""
+  useEffect(() => {
+    const licenseNumber = String(primaryProductForm.licenseNumber || "").trim()
+
+    if (!showAddPrimaryProduct || addProductType !== "Primaryproduct" || !licenseNumber) {
+      setPrimaryProductLicenseValidation({ checking: false, duplicate: false, message: "" })
+      return undefined
+    }
+
+    const alreadyAddedForCustomer = (selectedData?.customerName?.selected || []).some(
+      (item) => String(item?.licensenumber || "").trim() === licenseNumber
+    )
+    if (alreadyAddedForCustomer) {
+      setPrimaryProductLicenseValidation({
+        checking: false,
+        duplicate: true,
+        message: `License ${licenseNumber} already exists for this customer`
+      })
+      return undefined
+    }
+
+    let active = true
+    setPrimaryProductLicenseValidation({ checking: true, duplicate: false, message: "" })
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await api.get(
+          `/customer/checkLicense?licenseNumber=${encodeURIComponent(licenseNumber)}`
+        )
+        if (!active) return
+
+        setPrimaryProductLicenseValidation(
+          data?.exists
+            ? { checking: false, duplicate: true, message: `License ${licenseNumber} already exists` }
+            : { checking: false, duplicate: false, message: "License available" }
+        )
+      } catch {
+        if (active) {
+          setPrimaryProductLicenseValidation({
+            checking: false,
+            duplicate: true,
+            message: "Unable to validate license number"
+          })
+        }
+      }
+    }, 700)
+
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [
+    primaryProductForm.licenseNumber,
+    selectedData?.customerName?.selected,
+    showAddPrimaryProduct,
+    addProductType
+  ])
+  const selectedProductDetails =
+    (selectedLeadProduct?.productorServiceId &&
+    typeof selectedLeadProduct.productorServiceId === "object"
+      ? selectedLeadProduct.productorServiceId
+      : branchProducts.find(
+          (product) => String(product?._id) === String(selectedProductId)
+        )) || {}
+  const firstStage = selectedProductDetails?.firstStage
+  const hasFirstStage = Boolean(firstStage)
+  const isCodingAndQcFirstStage =
+    String(firstStage?._id || firstStage || "") ===
+      "689c23493e94902039b97743" ||
+    /coding\s*(?:&|and)\s*qc/i.test(firstStage?.taskName || "")
+  const projectManagerOptions = (
+    usersData?.allusers || usersData?.data?.allusers || []
+  )
+    .filter((staff) => staff?.isVerified === true)
+    .map((staff) => ({ value: staff._id, label: staff.name }))
   const { data: productwiseResponse, isLoading: productloader } = useQuery({
     queryKey: [
       "productwise-followups",
@@ -1549,7 +1725,7 @@ const LeadFollowUp = () => {
         }))
       }
     } else {
-      branchesForUser = (user.selected || []).map((branch) => ({
+      branchesForUser = (user.leadAccessibleBranches || user.selected || []).map((branch) => ({
         value: branch.branch_id,
         label: branch.branchName
       }))
@@ -2491,10 +2667,13 @@ const LeadFollowUp = () => {
   const fetchUpdatedLeadData = async (leadDocId) => {
     setSelectedLeadDetailsLoading(true)
     try {
-      const response = await api.get(`/lead/getLeadById/${leadDocId}`)
+      const response = await api.get(`/lead/getSelectedLead?leadId=${encodeURIComponent(leadDocId)}`)
       if (response.status === 200) {
-        setselectedData(response.data.lead)
-        return response.data.lead
+        const updatedLead = response.data?.data?.[0]
+        if (updatedLead) {
+          setselectedData(updatedLead)
+          return updatedLead
+        }
       }
     } catch (error) {
       console.error("Error fetching updated lead data:", error)
@@ -2609,6 +2788,28 @@ const LeadFollowUp = () => {
         }
       }
       if (!formData.Remarks) newErrors.Remarks = "Remarks is Required"
+      if (
+        formData.followupType === "closed" &&
+        requiresTaggedLicense &&
+        !isPartnerCustomer &&
+        !taggedLicenseNumber
+      ) {
+        newErrors.taggedLicenseNumber = "Tagged license number is required"
+      }
+      if (formData.followupType === "closed" && isCodingAndQcFirstStage) {
+        if (!rndAllocation.projectManager) {
+          newErrors.projectManager = "Project manager is required"
+        }
+        if (!rndAllocation.subject.trim()) {
+          newErrors.subject = "Subject is required"
+        }
+        if (!rndAllocation.completionDate) {
+          newErrors.completionDate = "Completion date is required"
+        }
+        if (!rndAllocation.completionTime) {
+          newErrors.completionTime = "Completion time is required"
+        }
+      }
       console.log(newErrors)
       if (Object.keys(newErrors).length > 0) {
         setErrors(newErrors)
@@ -2622,7 +2823,14 @@ const LeadFollowUp = () => {
 
       const response = await api.put(
         `/lead/followupDateUpdate?selectedleaddocId=${selectedDocId}&loggeduserid=${loggedUser._id}`,
-        { formData, collectionupdatedata }
+        {
+          formData: {
+            ...formData,
+            taggedLicenseNumber,
+            rndAllocation: isCodingAndQcFirstStage ? rndAllocation : null
+          },
+          collectionupdatedata
+        }
       )
 
       if (response.status === 200) {
@@ -2641,6 +2849,13 @@ const LeadFollowUp = () => {
           balanceAmount: "",
           followupType: "infollowup",
           Remarks: ""
+        })
+        setTaggedLicenseNumber("")
+        setRndAllocation({
+          projectManager: "",
+          subject: "",
+          completionDate: "",
+          completionTime: ""
         })
 
         // Reset payment session flag
@@ -2681,6 +2896,33 @@ const LeadFollowUp = () => {
   const handleFollowUp = (Item) => {
 
     setshowFollowupModal(true)
+    setErrors({})
+    setDemoError({
+      selectStaff: "",
+      allocationDate: "",
+      allocationTyperror: "",
+      demoDescription: ""
+    })
+    setTaggedLicenseNumber("")
+    setShowAddPrimaryProduct(false)
+    setPrimaryProductForm({
+      productId: "",
+      shortName: "",
+      licenseNumber: "",
+      softwareTrade: "",
+      applicationDate: new Date().toISOString().split("T")[0],
+      productAmount: "",
+      status: "Running",
+      taggedLicense: "",
+      nextDue: "",
+      nextDueAmount: ""
+    })
+    setRndAllocation({
+      projectManager: "",
+      subject: "",
+      completionDate: "",
+      completionTime: ""
+    })
     setFormData((prev) => ({
       ...prev,
       netAmount: Item.netAmount,
@@ -2760,6 +3002,153 @@ console.log("hhh")
     setcollectionUpdateModal(false)
     setisdemofollowedNotClosed(false)
     setcollectionupdateData({})
+    setErrors({})
+    setDemoError({
+      selectStaff: "",
+      allocationDate: "",
+      allocationTyperror: "",
+      demoDescription: ""
+    })
+    setTaggedLicenseNumber("")
+    setShowAddPrimaryProduct(false)
+    setRndAllocation({
+      projectManager: "",
+      subject: "",
+      completionDate: "",
+      completionTime: ""
+    })
+  }
+
+  const selectAddProductType = (type) => {
+    setAddProductType(type)
+    setPrimaryProductLicenseValidation({ checking: false, duplicate: false, message: "" })
+    setPrimaryProductForm({
+      productId: "",
+      shortName: "",
+      licenseNumber: "",
+      softwareTrade: "",
+      applicationDate: new Date().toISOString().split("T")[0],
+      productAmount: "",
+      status: "Running",
+      taggedLicense: "",
+      nextDue: "",
+      nextDueAmount: ""
+    })
+  }
+
+  const handleAddPrimaryProduct = async () => {
+    const customer = selectedData?.customerName
+    const productOptions =
+      addProductType === "Primaryproduct"
+        ? primaryProductOptions
+        : additionalProductOptions
+    const selectedProduct = productOptions.find(
+      (product) => String(product?._id) === String(primaryProductForm.productId)
+    )
+    const licenseNumber = String(primaryProductForm.licenseNumber || "").trim()
+    const taggedLicense = String(primaryProductForm.taggedLicense || "").trim()
+    const nextDue = String(primaryProductForm.nextDue || "").trim()
+    const nextDueAmount = Number(primaryProductForm.nextDueAmount || 0)
+
+    if (!customer?._id || !selectedProduct) {
+      toast.error("Select a product or service")
+      return
+    }
+    if (addProductType === "Primaryproduct" && !licenseNumber) {
+      toast.error("License number is required for the primary product")
+      return
+    }
+    if (
+      addProductType === "Additionalservice" &&
+      (!taggedLicense || !nextDue || !(nextDueAmount > 0))
+    ) {
+      toast.error("Tagged license, next due date, and next due amount are required")
+      return
+    }
+
+    const branchDetails = (selectedProduct?.selected || []).find(
+      (item) =>
+        String(item?.branch_id) === String(selectedCompanyBranch) ||
+        String(item?.branch_id) === String(selectedLeadProduct?.branch_id)
+    )
+
+    if (!branchDetails?.branch_id || !branchDetails?.company_id) {
+      toast.error("Selected product is not configured for this branch")
+      return
+    }
+
+    const currentRows = Array.isArray(customer.selected) ? customer.selected : []
+    if (addProductType === "Primaryproduct" &&
+      currentRows.some(
+        (item) => String(item?.licensenumber || "") === licenseNumber
+      )
+    ) {
+      toast.error("This license number already exists for the customer")
+      return
+    }
+
+    const isPrimaryProduct = addProductType === "Primaryproduct"
+    const newCustomerProduct = {
+      company_id: branchDetails.company_id,
+      companyName: branchDetails.companyName || "",
+      branch_id: branchDetails.branch_id,
+      branchName: branchDetails.branchName || "",
+      product_id: selectedProduct._id,
+      productName: selectedProduct.productName || selectedProduct.shortName || "",
+      shortName: primaryProductForm.shortName || selectedProduct.shortName || "",
+      licensenumber: isPrimaryProduct ? Number(licenseNumber) : null,
+      softwareTrade: isPrimaryProduct ? primaryProductForm.softwareTrade : "",
+      applicationDate: isPrimaryProduct ? primaryProductForm.applicationDate : "",
+      customerAddDate: new Date(),
+      productAmount: Number(primaryProductForm.productAmount || 0),
+      productorservicetype: addProductType,
+      isActive: primaryProductForm.status,
+      taggeddata: isPrimaryProduct
+        ? []
+        : [{
+            licensenumber: Number(taggedLicense),
+            nextDue,
+            productAmount: nextDueAmount,
+            taxexclusiveAmount: nextDueAmount,
+            nextDueAmount,
+            totalnextDueAmount: nextDueAmount,
+            taxinclusiveamount: nextDueAmount
+          }],
+      taggedLicenses: isPrimaryProduct ? [] : [taggedLicense]
+    }
+
+    try {
+      setAddingPrimaryProduct(true)
+      const licenseCheck = await api.get(
+        `/customer/checkLicense?licenseNumber=${encodeURIComponent(licenseNumber)}`
+      )
+      if (licenseCheck.data?.exists) {
+        toast.error("License number already exists")
+        return
+      }
+      const customerData = Object.fromEntries(
+        Object.entries(customer).filter(
+          ([key]) => !["selected", "_id", "__v"].includes(key)
+        )
+      )
+      await api.post(`/customer/customerEdit?customerid=${customer._id}`, {
+        customerData,
+        tableData: [...currentRows, newCustomerProduct]
+      })
+
+      setselectedData((previous) => ({
+        ...previous,
+        customerName: { ...customer, selected: [...currentRows, newCustomerProduct] }
+      }))
+      if (isPrimaryProduct) setTaggedLicenseNumber(licenseNumber)
+      setShowAddPrimaryProduct(false)
+      toast.success(`${isPrimaryProduct ? "Primary product" : "Additional service"} added successfully`)
+      await fetchUpdatedLeadData(selectedDocId)
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Unable to add primary product")
+    } finally {
+      setAddingPrimaryProduct(false)
+    }
   }
 
   // [Keep all your existing component code - LeadRow, renderTable, etc.]
@@ -2809,6 +3198,11 @@ console.log("hhh")
 
     const email = String(item?.email ?? "")
     const shouldShowTooltipEmail = email.length > 5
+    const product = item?.leadFor?.[0]?.productorServiceId
+    const productName = String(
+      product?.productName ?? product?.serviceName ?? product?.shortName ?? ""
+    ).trim()
+    const productDisplayName = String(product?.shortName ?? productName).toUpperCase()
 
     return (
       <>
@@ -2848,17 +3242,14 @@ console.log("hhh")
             {item?.mobile}
           </td>
           <td className="px-3 py-2 text-sm border border-gray-300 max-w-[200px] whitespace-nowrap">
-            <div className="relative group">
-              <span className="block truncate text-xs uppercase text-red-600 font-medium">
+            <div className="relative group max-w-[150px]">
+              <span tabIndex={0} className="block cursor-pointer truncate whitespace-nowrap text-xs uppercase text-red-600 font-medium">
                 {lastLog?.remarks || "-"}
               </span>
               {lastLog?.remarks && (
-                <div className="pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 z-20 hidden group-hover:block">
-                  <div className="max-w-xs rounded-md bg-[#ADD8E6] px-2.5 py-1.5 shadow-lg border border-blue-200">
-                    <p className="text-[11px] leading-snug text-slate-700">
-                      {lastLog.remarks}
-                    </p>
-                  </div>
+                <div className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-56 max-w-[calc(100vw-2rem)] translate-y-1 break-all rounded-xl border border-sky-300/20 bg-gradient-to-br from-slate-900 to-slate-800 px-3 py-2 text-xs font-medium leading-snug text-white opacity-0 shadow-xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 whitespace-normal">
+                  {lastLog.remarks}
+                  <div className="absolute -bottom-1 left-4 h-2 w-2 rotate-45 border-b border-r border-sky-300/20 bg-slate-800" />
                 </div>
               )}
             </div>
@@ -3007,7 +3398,7 @@ console.log("hhh")
                   <span>Email</span>
                 </div>
               </td>
-              <td className="px-3 py-1 border border-gray-300 bg-gray-100 text-gray-600">
+              <td className="w-[140px] max-w-[140px] px-3 py-1 border border-gray-300 bg-gray-100 text-gray-600">
                 <div className="flex items-center gap-1">
                   <Package className="w-3.5 h-3.5" />
                   <span>Product Name</span>
@@ -3063,10 +3454,22 @@ console.log("hhh")
                 </div>
               </td>
 
-              <td className="px-3 py-1.5 border border-gray-300 text-blue-500 font-medium whitespace-nowrap">
-                {item?.leadFor[0]?.productorServiceId?.shortName?.toUpperCase() ||
-                  item?.leadFor[0]?.productorServiceId?.productName?.toUpperCase() ||
-                  "-"}
+              <td className="w-[140px] max-w-[140px] px-3 py-1.5 border border-gray-300 text-blue-500 font-medium">
+                <div className="relative group w-[116px] max-w-full">
+                  <span
+                    tabIndex={0}
+                    className="block cursor-pointer truncate whitespace-nowrap"
+                    aria-label={productName || "No product name"}
+                  >
+                    {productDisplayName || "-"}
+                  </span>
+                  {productName && (
+                    <div className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-max max-w-xs translate-y-1 rounded-xl border border-sky-300/20 bg-gradient-to-br from-slate-900 to-slate-800 px-3 py-2 text-xs font-medium leading-snug text-white opacity-0 shadow-xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 whitespace-normal">
+                      {productName}
+                      <div className="absolute -bottom-1 left-4 h-2 w-2 rotate-45 border-b border-r border-sky-300/20 bg-slate-800" />
+                    </div>
+                  )}
+                </div>
               </td>
             </tr>
           </>
@@ -3217,7 +3620,7 @@ console.log("hhh")
           )}
           <div className="flex flex-col flex-1 bg-[#ADD8E6] min-h-0">
             <Breadcrumb items={Breadcrumblist} />
-            <div className="flex flex-col gap-3 px-4 py-1 md:flex-row md:items-end">
+            <div className="relative z-40 flex flex-col gap-3 px-4 py-1 md:flex-row md:items-end">
               <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
                 <h2 className="text-lg font-bold text-slate-900">
                   Lead Follow Up
@@ -3285,7 +3688,7 @@ console.log("hhh")
                     </button>
 
                     {filterOpen && (
-                      <div className="absolute top-full right-0 mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-2xl z-50 p-4 space-y-5 animate-fade-in-down">
+                      <div className="absolute top-full right-0 z-[60] mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-2xl p-4 space-y-5 animate-fade-in-down">
                         <h3 className="text-base font-semibold text-gray-800 border-b pb-2">
                           Filters
                         </h3>
@@ -3564,7 +3967,7 @@ console.log("hhh")
                                     .replace(/\//g, "-")
                                 : ""
                           }
-                          className="w-full px-4 py-2.5 bg-white/70 border border-gray-200 rounded-xl text-gray-700 font-medium cursor-not-allowed focus:outline-none"
+                          className="h-9 w-full rounded-xl border border-gray-200 bg-white/70 px-3 text-sm font-medium text-gray-700 cursor-not-allowed focus:outline-none"
                         />
                         <div className="absolute inset-y-0 right-0 flex items-center pr-4 pointer-events-none">
                           <div className="w-2 h-2 bg-blue-400 rounded-full"></div>
@@ -3635,7 +4038,7 @@ console.log("hhh")
                                 onClick={() =>
                                   setIsdropdownOpen((isOpen) => !isOpen)
                                 }
-                                className="flex w-full items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-left text-gray-700 transition-all focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-not-allowed disabled:bg-gray-100"
+                                className="flex h-9 w-full items-center justify-between rounded-xl border border-gray-200 bg-white px-3 text-left text-gray-700 transition-all focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:cursor-not-allowed disabled:bg-gray-100"
                                 aria-haspopup="listbox"
                                 aria-expanded={isdropdownOpen}
                               >
@@ -3685,6 +4088,181 @@ console.log("hhh")
                       Closed.
                     </div>
                   )}
+
+                  {formData.followupType === "closed" &&
+                    requiresTaggedLicense &&
+                    !isPartnerCustomer && (
+                      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+                        <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-amber-800">
+                          Tag License Number
+                        </label>
+                        {eligibleLicenses.length > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            <div className="min-w-0 flex-1">
+                              <SearchableSelect
+                                value={taggedLicenseNumber}
+                                onChange={(license) => {
+                                  setTaggedLicenseNumber(license)
+                                  setErrors((previous) => ({
+                                    ...previous,
+                                    taggedLicenseNumber: ""
+                                  }))
+                                }}
+                                options={eligibleLicenses.map((license) => ({ value: license, label: license }))}
+                                placeholder="Select license number"
+                                error={errors.taggedLicenseNumber}
+                                compact
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                selectAddProductType("Primaryproduct")
+                                setShowAddPrimaryProduct(true)
+                              }}
+                              className="h-9 rounded-lg border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                            >
+                              + Add Primary Product
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-amber-300 bg-white/70 p-3">
+                            <p className="text-sm text-amber-800">
+                              No eligible license found for this customer.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                selectAddProductType("Primaryproduct")
+                                setShowAddPrimaryProduct(true)
+                              }}
+                              className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+                            >
+                              + Add Primary Product
+                            </button>
+                          </div>
+                        )}
+                        {errors.taggedLicenseNumber && (
+                          <p className="mt-1.5 text-xs font-medium text-red-600">
+                            {errors.taggedLicenseNumber}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                  {formData.followupType === "closed" &&
+                    hasFirstStage &&
+                    isCodingAndQcFirstStage && (
+                      <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-4">
+                        <div className="mb-4">
+                          <h3 className="text-sm font-bold text-blue-950">
+                            Allocate Coding &amp; QC Work
+                          </h3>
+                          <p className="mt-0.5 text-xs text-blue-700">
+                            This creates the first-stage R&amp;D task when the follow-up is submitted.
+                          </p>
+                        </div>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1.5 block text-xs font-semibold text-gray-700">Project Manager</label>
+                            <SearchableSelect
+                              value={rndAllocation.projectManager}
+                              onChange={(projectManager) => {
+                                setRndAllocation((previous) => ({ ...previous, projectManager }))
+                                setErrors((previous) => ({ ...previous, projectManager: "" }))
+                              }}
+                              options={projectManagerOptions}
+                              placeholder="Select project manager"
+                              error={errors.projectManager}
+                              compact
+                            />
+                            {errors.projectManager && <p className="mt-1 text-xs text-red-600">{errors.projectManager}</p>}
+                          </div>
+                          <div>
+                            <label className="mb-1.5 block text-xs font-semibold text-gray-700">Subject</label>
+                            <input
+                              value={rndAllocation.subject}
+                              onChange={(event) => {
+                                setRndAllocation((previous) => ({ ...previous, subject: event.target.value }))
+                                setErrors((previous) => ({ ...previous, subject: "" }))
+                              }}
+                              placeholder="Enter task title"
+                              className="h-9 w-full rounded-xl border border-blue-200 bg-white px-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                            />
+                            {errors.subject && <p className="mt-1 text-xs text-red-600">{errors.subject}</p>}
+                          </div>
+                          <div>
+                            <label className="mb-1.5 block text-xs font-semibold text-gray-700">Completion Date</label>
+                            <input
+                              type="date"
+                              min={today}
+                              value={rndAllocation.completionDate}
+                              onChange={(event) => {
+                                setRndAllocation((previous) => ({ ...previous, completionDate: event.target.value }))
+                                setErrors((previous) => ({ ...previous, completionDate: "" }))
+                              }}
+                              className="h-9 w-full rounded-xl border border-blue-200 bg-white px-3 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                            />
+                            {errors.completionDate && <p className="mt-1 text-xs text-red-600">{errors.completionDate}</p>}
+                          </div>
+                          <div>
+                            <label className="mb-1.5 block text-xs font-semibold text-gray-700">Completion Time</label>
+                            {(() => {
+                              const time = to12HourTimeParts(rndAllocation.completionTime)
+                              const updateTime = (nextTime) => {
+                                setRndAllocation((previous) => ({
+                                  ...previous,
+                                  completionTime: to24HourTime(
+                                    nextTime.hour,
+                                    nextTime.minute,
+                                    nextTime.period
+                                  )
+                                }))
+                                setErrors((previous) => ({ ...previous, completionTime: "" }))
+                              }
+
+                              return (
+                                <div className="flex h-9 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-2 focus-within:ring-2 focus-within:ring-blue-400">
+                                  <select
+                                    value={time.hour}
+                                    onChange={(event) => updateTime({ ...time, hour: event.target.value })}
+                                    className="h-7 min-w-0 flex-1 bg-transparent px-1 text-center text-sm text-gray-700 outline-none"
+                                    aria-label="Completion hour"
+                                  >
+                                    <option value="">HH</option>
+                                    {Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0")).map((hour) => (
+                                      <option key={hour} value={hour}>{hour}</option>
+                                    ))}
+                                  </select>
+                                  <span className="text-sm font-semibold text-slate-300">:</span>
+                                  <select
+                                    value={time.minute}
+                                    onChange={(event) => updateTime({ ...time, minute: event.target.value })}
+                                    className="h-7 min-w-0 flex-1 bg-transparent px-1 text-center text-sm text-gray-700 outline-none"
+                                    aria-label="Completion minute"
+                                  >
+                                    {Array.from({ length: 60 }, (_, index) => String(index).padStart(2, "0")).map((minute) => (
+                                      <option key={minute} value={minute}>{minute}</option>
+                                    ))}
+                                  </select>
+                                  <span className="h-5 w-px bg-slate-200" />
+                                  <select
+                                    value={time.period}
+                                    onChange={(event) => updateTime({ ...time, period: event.target.value })}
+                                    className="h-7 min-w-0 flex-1 bg-transparent px-1 text-center text-xs font-semibold text-blue-700 outline-none"
+                                    aria-label="Completion period"
+                                  >
+                                    <option value="AM">AM</option>
+                                    <option value="PM">PM</option>
+                                  </select>
+                                </div>
+                              )
+                            })()}
+                            {errors.completionTime && <p className="mt-1 text-xs text-red-600">{errors.completionTime}</p>}
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                   {/* Allocation Checkbox */}
                   {formData.followupType === "infollowup" && (
@@ -3943,6 +4521,147 @@ console.log("hhh")
                   ) : (
                     <span>{isHaveEditchoice ? "UPDATE" : "SUBMIT"}</span>
                   )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {showAddPrimaryProduct && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4">
+            <div className="w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-800">Customer Products</h3>
+                  <p className="text-[11px] text-slate-500">Add and review primary products or additional services</p>
+                </div>
+                <button type="button" aria-label="Close" onClick={() => setShowAddPrimaryProduct(false)}>
+                  <X className="h-5 w-5 text-slate-500" />
+                </button>
+              </div>
+              <div className="max-h-[72vh] overflow-y-auto p-3">
+                <div className="grid gap-3 lg:grid-cols-2">
+                  {[
+                    { title: "Primary Products", action: "Add Product", type: "Primaryproduct", items: customerPrimaryProducts, tone: "bg-emerald-100 border-emerald-200" },
+                    { title: "Additional Services", action: "Add Service", type: "Additionalservice", items: customerAdditionalServices, tone: "bg-amber-100 border-amber-200" }
+                  ].map((section) => (
+                    <section key={section.type} className="rounded-xl border border-slate-200 bg-white shadow-sm">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <h4 className="text-xs font-bold text-slate-800">{section.title}</h4>
+                        <button type="button" onClick={() => selectAddProductType(section.type)} className="text-[11px] font-semibold text-blue-600 hover:underline">{section.action}</button>
+                      </div>
+                      <div className="flex min-h-[142px] flex-wrap items-start gap-3 p-3">
+                        {section.items.length ? section.items.map((item, index) => {
+                          const tag = item?.taggeddata?.[0]
+                          const line2 = section.type === "Primaryproduct" ? item?.licensenumber : tag?.licensenumber
+                          const line3 = section.type === "Primaryproduct" ? item?.applicationDate : tag?.nextDue
+                          return <div key={`${section.type}-${item?._id || item?.product_id || index}`} className={`flex h-28 w-28 shrink-0 flex-col items-center justify-center rounded-full border p-2 text-center shadow-sm ${section.tone}`}>
+                            <span className="line-clamp-2 min-h-6 w-full break-words text-[10px] font-bold leading-3 text-slate-700">{item?.shortName || item?.productName}</span>
+                            {line2 && <span className="mt-1 max-w-full truncate text-[9px] font-semibold leading-3 text-slate-600">{line2}</span>}
+                            {line3 && <span className="mt-1 max-w-full whitespace-nowrap text-[9px] font-semibold leading-3 text-rose-500">{section.type === "Primaryproduct" ? "Date" : "Due"}: {new Date(line3).toLocaleDateString("en-GB")}</span>}
+                            <span className="mt-1 text-[9px] font-bold leading-3 text-emerald-600">Active</span>
+                          </div>
+                        }) : <p className="w-full text-center text-xs text-slate-400">No {section.type === "Primaryproduct" ? "primary products" : "additional services"} added.</p>}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+
+                <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+                  <div className="mb-3 flex gap-2 border-b border-blue-100 pb-2">
+                    {[{ value: "Primaryproduct", label: "Add Primary Product" }, { value: "Additionalservice", label: "Add Additional Service" }].map((option) => (
+                      <button key={option.value} type="button" onClick={() => selectAddProductType(option.value)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${addProductType === option.value ? "bg-blue-600 text-white shadow-sm" : "bg-white text-slate-600 hover:bg-blue-100"}`}>{option.label}</button>
+                    ))}
+                  </div>
+              <div className="grid grid-cols-1 gap-x-2 gap-y-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Product / Service</label>
+                  <select
+                    value={primaryProductForm.productId}
+                    onChange={(event) => {
+                      const product = (addProductType === "Primaryproduct" ? primaryProductOptions : additionalProductOptions).find((item) => String(item._id) === event.target.value)
+                      setPrimaryProductForm((previous) => ({ ...previous, productId: event.target.value, shortName: product?.shortName || "", productAmount: product?.productPrice || "" }))
+                    }}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">Select name</option>
+                    {(addProductType === "Primaryproduct" ? primaryProductOptions : additionalProductOptions).map((product) => (
+                      <option key={product._id} value={product._id}>
+                        {product.productName || product.shortName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {addProductType === "Primaryproduct" && <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Short Name</label>
+                  <input value={primaryProductForm.shortName} readOnly className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500" placeholder="Enter Short Name" />
+                </div>}
+                {addProductType === "Primaryproduct" && <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">License Number</label>
+                  <input
+                    inputMode="numeric"
+                    value={primaryProductForm.licenseNumber}
+                    onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, licenseNumber: event.target.value.replace(/\D/g, "") }))}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="Enter license number"
+                  />
+                  {primaryProductLicenseValidation.checking && (
+                    <p className="mt-1 text-[11px] text-slate-500">Checking license...</p>
+                  )}
+                  {!primaryProductLicenseValidation.checking &&
+                    primaryProductLicenseValidation.message && (
+                      <p className={`mt-1 text-[11px] ${primaryProductLicenseValidation.duplicate ? "text-red-600" : "text-emerald-600"}`}>
+                        {primaryProductLicenseValidation.message}
+                      </p>
+                    )}
+                </div>}
+                {addProductType === "Additionalservice" && <>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">Tag License Number</label>
+                    <SearchableSelect value={primaryProductForm.taggedLicense} onChange={(value) => setPrimaryProductForm((previous) => ({ ...previous, taggedLicense: value }))} options={eligibleLicenses.map((license) => ({ value: license, label: license }))} placeholder="Select primary license" compact />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">Next Due Date</label>
+                    <input type="date" min={today} value={primaryProductForm.nextDue} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, nextDue: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">Next Due Amount</label>
+                    <input type="number" min="0.01" value={primaryProductForm.nextDueAmount} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, nextDueAmount: event.target.value, productAmount: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Enter amount" />
+                  </div>
+                </>}
+                {addProductType === "Primaryproduct" && <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Software Trade</label>
+                  <select value={primaryProductForm.softwareTrade} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, softwareTrade: event.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="">Select Software Trade</option>
+                    {softwareTrades.map((trade) => <option key={trade} value={trade}>{trade}</option>)}
+                  </select>
+                </div>}
+                {addProductType === "Primaryproduct" && <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Application Date</label>
+                  <input
+                    type="date"
+                    value={primaryProductForm.applicationDate}
+                    onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, applicationDate: event.target.value }))}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>}
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Amount</label>
+                  <input type="number" min="0" value={primaryProductForm.productAmount} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, productAmount: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Enter amount" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Status</label>
+                  <select value={primaryProductForm.status} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, status: event.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="Running">Active</option>
+                    <option value="Deactive">Inactive</option>
+                  </select>
+                </div>
+              </div>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-3 py-3">
+                <button type="button" onClick={() => setShowAddPrimaryProduct(false)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+                <button type="button" disabled={addingPrimaryProduct || primaryProductLicenseValidation.checking || primaryProductLicenseValidation.duplicate} onClick={handleAddPrimaryProduct} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+                  {addingPrimaryProduct ? "Saving..." : "Save Details"}
                 </button>
               </div>
             </div>
