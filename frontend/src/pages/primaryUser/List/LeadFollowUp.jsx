@@ -4437,16 +4437,16 @@ console.log("hhh")
                         <h4 className="text-xs font-bold text-slate-800">{section.title}</h4>
                         <button type="button" onClick={() => selectAddProductType(section.type)} className="text-[11px] font-semibold text-blue-600 hover:underline">{section.action}</button>
                       </div>
-                      <div className="flex min-h-[142px] flex-wrap items-center gap-3 p-3">
+                      <div className="flex min-h-[142px] flex-wrap items-start gap-3 p-3">
                         {section.items.length ? section.items.map((item, index) => {
                           const tag = item?.taggeddata?.[0]
                           const line2 = section.type === "Primaryproduct" ? item?.licensenumber : tag?.licensenumber
                           const line3 = section.type === "Primaryproduct" ? item?.applicationDate : tag?.nextDue
-                          return <div key={`${section.type}-${item?._id || item?.product_id || index}`} className={`flex h-24 w-24 flex-col items-center justify-center rounded-full border text-center shadow-sm ${section.tone}`}>
-                            <span className="line-clamp-2 w-20 text-[10px] font-bold text-slate-700">{item?.shortName || item?.productName}</span>
-                            {line2 && <span className="mt-1 text-[9px] font-semibold text-slate-600">{line2}</span>}
-                            {line3 && <span className="mt-1 text-[9px] font-semibold text-rose-500">{section.type === "Primaryproduct" ? "Date" : "Due"}: {new Date(line3).toLocaleDateString("en-GB")}</span>}
-                            <span className="mt-1 text-[9px] font-bold text-emerald-600">Active</span>
+                          return <div key={`${section.type}-${item?._id || item?.product_id || index}`} className={`flex h-28 w-28 shrink-0 flex-col items-center justify-center rounded-full border p-2 text-center shadow-sm ${section.tone}`}>
+                            <span className="line-clamp-2 min-h-6 w-full break-words text-[10px] font-bold leading-3 text-slate-700">{item?.shortName || item?.productName}</span>
+                            {line2 && <span className="mt-1 max-w-full truncate text-[9px] font-semibold leading-3 text-slate-600">{line2}</span>}
+                            {line3 && <span className="mt-1 max-w-full whitespace-nowrap text-[9px] font-semibold leading-3 text-rose-500">{section.type === "Primaryproduct" ? "Date" : "Due"}: {new Date(line3).toLocaleDateString("en-GB")}</span>}
+                            <span className="mt-1 text-[9px] font-bold leading-3 text-emerald-600">Active</span>
                           </div>
                         }) : <p className="w-full text-center text-xs text-slate-400">No {section.type === "Primaryproduct" ? "primary products" : "additional services"} added.</p>}
                       </div>

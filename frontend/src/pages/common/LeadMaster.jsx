@@ -6172,8 +6172,7 @@ convertexcel
                         ).toLowerCase()
                         const showLicenseDropdown =
                           itemType === "additionalservice" ||
-                          (process === "closing" &&
-                            itemType === "enhancedservice")
+                          itemType === "enhancedservice"
                         console.log("jjj")
                         console.log(showLicenseDropdown)
                         // In closing flow, an additional service inherits the

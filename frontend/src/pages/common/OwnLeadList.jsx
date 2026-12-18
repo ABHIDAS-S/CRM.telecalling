@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import UseFetch from "../../hooks/useFetch"
 import Breadcrumb from "../../components/common/Breadcrumb"
 import { useLocation, useNavigate } from "react-router-dom"
 import { LeadhistoryModal } from "../../components/primaryUser/LeadhistoryModal"
-import { PerformanceModal } from "../../components/primaryUser/PerformanceModal"
 import SkeletonTable from "../../components/loader/SkeletonTable"
 import NodataAvailable from "../../components/NodataAvailable"
 import MyDatePicker from "../../components/common/MyDatePicker"
@@ -46,9 +45,26 @@ function CustomerNameTooltip({ value }) {
       </span>
       <span
         role="tooltip"
-        className="pointer-events-none invisible absolute left-0 top-[calc(100%+7px)] z-50 w-max max-w-[320px] translate-y-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium normal-case tracking-normal text-white opacity-0 shadow-xl transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100"
+        className="pointer-events-none invisible absolute left-0 top-[calc(100%+7px)] z-[100] w-max max-w-[calc(100vw-2rem)] translate-y-1 whitespace-normal break-words rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium normal-case tracking-normal text-white opacity-0 shadow-xl transition-all duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 sm:max-w-[420px]"
       >
         {customerName}
+      </span>
+    </span>
+  )
+}
+
+function TextTooltip({ value, className = "", align = "left" }) {
+  const text = String(value || "-")
+  const alignmentClass = align === "right" ? "right-0" : "left-0"
+
+  return (
+    <span className="group relative block min-w-0">
+      <span className={`block truncate ${className}`}>{text}</span>
+      <span
+        role="tooltip"
+        className={`pointer-events-none invisible absolute ${alignmentClass} top-[calc(100%+6px)] z-[100] w-max max-w-[calc(100vw-2rem)] translate-y-1 whitespace-normal break-words rounded-md bg-black px-3 py-2 text-xs font-medium normal-case tracking-normal text-white opacity-0 shadow-lg transition-all group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 sm:max-w-[420px]`}
+      >
+        {text}
       </span>
     </span>
   )
@@ -59,58 +75,60 @@ export default function OwnLeadList() {
   const reduxSelectedBranch = useSelector(
     (state) => state.companyBranch.selectedBranch
   )
-  const [selectedCategory, setselectedCategory] = useState(null)
-  const [selectedUserName, setselecteduserName] = useState(null)
   const [tableData, setTableData] = useState([])
-  const [targetData, settargetData] = useState([])
-  console.log(targetData)
-  const [periodMode, setperiodMode] = useState("all")
-  const [productlist, setproductList] = useState([])
-  const now = new Date()
-  const [selectedYear, setSelectedYear] = useState(String(now.getFullYear()))
-  console.log(selectedYear)
-  const [selectedDatapopup, setselectedDataPopup] = useState({})
-  const [selectedPeriod, setselectedPeriod] = useState("")
-  const [openModal, setOpenModal] = useState(false)
   const [loggedUser, setLoggedUser] = useState(null)
   const [selectedLeadId, setselectedLeadId] = useState(null)
-  console.log(location?.state)
   const [ownLead, setownLead] = useState(!!location?.state?.ownLead)
-  console.log(ownLead)
-  console.log("hhhhh")
-  console.log(!!location?.state?.ownLead)
-  console.log(ownLead)
-  const [achievedproducts, setacheivedProducts] = useState([])
   const selecteduserBranch = reduxSelectedBranch
-  console.log(location?.state?.selecteduserBranch)
-  console.log(selecteduserBranch)
   const [showhistoryModal, sethistoryModal] = useState(false)
   const [historyList, setHistoryList] = useState([])
   const [openRow, setOpenRow] = useState(null)
-  const [activeUserId, setActiveUserId] = useState(null)
   const [leadSearch, setLeadSearch] = useState("")
   const [selectedProductFilter, setSelectedProductFilter] = useState("")
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("")
   const [leadStatusFilter, setLeadStatusFilter] = useState("live")
   const [dates, setDates] = useState(() => {
     const today = new Date()
-    return { startDate: today, endDate: today }
+    return {
+      startDate: new Date(today.getFullYear(), today.getMonth(), 1),
+      endDate: new Date(today.getFullYear(), today.getMonth() + 1, 0)
+    }
   })
-  const [selectedLeadByFilter, setSelectedLeadByFilter] = useState("")
-  const [selectedClosedByFilter, setSelectedClosedByFilter] = useState("")
+  const [leadGrouping, setLeadGrouping] = useState("leadBy")
   const [selectedTaskFilter, setSelectedTaskFilter] = useState("")
   const [selectedTaskStatusFilter, setSelectedTaskStatusFilter] = useState("")
+  const [leadViewMode, setLeadViewMode] = useState("normal")
   const [isAdvancedFiltersOpen, setIsAdvancedFiltersOpen] = useState(false)
+  const advancedFiltersRef = useRef(null)
 
   const nav = [
     { label: "Lead", path: "" },
     { label: "Own Lead", path: "" }
   ]
   const navigate = useNavigate()
-  console.log(location?.state)
   const Breadcrumblist = location?.state?.breadcrumb
     ? location?.state?.breadcrumb
     : nav
+
+  useEffect(() => {
+    if (!isAdvancedFiltersOpen) return
+
+    const closeAdvancedFilters = (event) => {
+      if (!advancedFiltersRef.current?.contains(event.target)) {
+        setIsAdvancedFiltersOpen(false)
+      }
+    }
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setIsAdvancedFiltersOpen(false)
+    }
+
+    document.addEventListener("mousedown", closeAdvancedFilters)
+    document.addEventListener("keydown", closeOnEscape)
+    return () => {
+      document.removeEventListener("mousedown", closeAdvancedFilters)
+      document.removeEventListener("keydown", closeOnEscape)
+    }
+  }, [isAdvancedFiltersOpen])
   // const { data: companybranches } = UseFetch("/branch/getBranch")
 
   // const { data: ownedlead, loading } = UseFetch(
@@ -132,20 +150,21 @@ export default function OwnLeadList() {
     selectedProductFilter,
     selectedCategoryFilter,
     leadStatusFilter,
-    selectedLeadByFilter,
-    selectedClosedByFilter,
+    leadGrouping,
     selectedTaskFilter,
     selectedTaskStatusFilter
   }) => {
     const [productModel = "", productId = ""] = selectedProductFilter.split(":")
+    const requiresDateRange =
+      leadStatusFilter !== "live" || leadGrouping === "followupClosedBy"
 
     return useQuery({
       queryKey: [
         "ownedlead",
         loggedUser?._id,
         selecteduserBranch,
-        leadStatusFilter === "live" ? "" : dates?.startDate,
-        leadStatusFilter === "live" ? "" : dates?.endDate,
+        requiresDateRange ? dates?.startDate : "",
+        requiresDateRange ? dates?.endDate : "",
         ownLead,
         location?.state?.role,
         location?.state?.newLeadOnly,
@@ -154,8 +173,7 @@ export default function OwnLeadList() {
         productModel,
         selectedCategoryFilter,
         leadStatusFilter,
-        selectedLeadByFilter,
-        selectedClosedByFilter,
+        leadGrouping,
         selectedTaskFilter,
         selectedTaskStatusFilter
       ],
@@ -168,31 +186,29 @@ export default function OwnLeadList() {
               : loggedUser.role,
             selectedBranch: selecteduserBranch,
             ownlead: location?.state?.role ? false : ownLead,
-            ...(leadStatusFilter === "live"
-              ? {}
-              : {
+            ...(requiresDateRange
+              ? {
                   startDate: dates.startDate,
                   endDate: dates.endDate
-                }),
+                }
+              : {}),
             newLeadOnly: location?.state?.newLeadOnly === true,
             salesFunnelStage: location?.state?.salesFunnelStage || "",
             productId,
             productModel,
             categoryId: selectedCategoryFilter,
             status: leadStatusFilter,
-            leadBy: selectedLeadByFilter,
-            closedBy: selectedClosedByFilter,
+            followupClosedOnly: leadGrouping === "followupClosedBy",
             taskId: selectedTaskFilter,
             taskStatus: selectedTaskStatusFilter
           }
         })
-        console.log(res.data.data)
         return res.data.data
       },
       enabled:
         !!loggedUser &&
         !!selecteduserBranch &&
-        (leadStatusFilter === "live" || (!!dates?.startDate && !!dates?.endDate)),
+        (!requiresDateRange || (!!dates?.startDate && !!dates?.endDate)),
       staleTime: 1000 * 60 * 5
     })
   }
@@ -205,8 +221,7 @@ export default function OwnLeadList() {
     selectedProductFilter,
     selectedCategoryFilter,
     leadStatusFilter,
-    selectedLeadByFilter,
-    selectedClosedByFilter,
+    leadGrouping,
     selectedTaskFilter,
     selectedTaskStatusFilter
   })
@@ -264,69 +279,12 @@ export default function OwnLeadList() {
     const tasks = Array.isArray(taskDirectory)
       ? taskDirectory
       : taskDirectory?.data || []
+
     return tasks
-      .filter(
-        (task) =>
-          task?._id &&
-          task?.taskName &&
-          task.taskName.trim().toLowerCase() !== "followup"
-      )
+      .filter((task) => task?._id && task?.taskName)
       .map((task) => ({ value: task._id, label: task.taskName }))
       .sort((left, right) => left.label.localeCompare(right.label))
   }, [taskDirectory])
-  useEffect(() => {
-    if (selectedCategory) {
-      console.log("jj")
-      const Datas = targetData?.userWiseResults
-
-      const filteredList = branchProduct
-        .filter(
-          (item) =>
-            item.selected?.some(
-              (selectedItem) =>
-                String(selectedItem.category_id) ===
-                String(selectedCategory?.Id)
-            ) || String(item.category_id) === String(selectedCategory?.Id)
-        )
-        .map((item) => item.productName || item.serviceName)
-      console.log(filteredList)
-      setproductList(filteredList)
-      console.log("J")
-      console.log(targetData)
-      console.log(loggedUser?._id)
-
-      const filteredselectedCategory = Datas.flatMap(
-        (user) => user.categories || []
-      ).filter((item) => item.categoryId === selectedCategory?.Id)
-      console.log("Hh")
-      const summary = filteredselectedCategory.reduce(
-        (acc, cur) => {
-          acc.target += Number(cur.target || 0)
-          acc.achieved += Number(cur.achieved || 0)
-          acc.balance += Number(cur.balance || 0)
-          return acc
-        },
-        { target: 0, achieved: 0, balance: 0 }
-      )
-      console.log("hhh")
-      setselectedDataPopup(summary)
-      console.log(filteredselectedCategory && filteredselectedCategory.length)
-      if (filteredselectedCategory && filteredselectedCategory.length) {
-        setacheivedProducts((prev) => [
-          ...prev,
-          ...filteredselectedCategory.flatMap((item) =>
-            (item?.products || []).map((product) => ({
-              productname: product.name,
-              amount: product.achieved
-            }))
-          )
-        ])
-      } else {
-        setacheivedProducts([])
-      }
-    }
-  }, [targetData])
-  console.log(selecteduserBranch)
   useEffect(() => {
     setLoggedUser(getLocalStorageItem("user"))
     if (!location?.state) setownLead(true)
@@ -334,21 +292,24 @@ export default function OwnLeadList() {
 
   useEffect(() => {
     if (ownedlead && ownedlead.length > 0) {
-      if (ownLead) {
-        setTableData(normalizeTableData(ownedlead))
-      } else {
-        const groupedLeads = {}
-        ownedlead.forEach((lead) => {
-          const assignedTo = lead?.leadBy?.name || "Unknown"
-          if (!groupedLeads[assignedTo]) groupedLeads[assignedTo] = []
-          groupedLeads[assignedTo].push(lead)
-        })
-        setTableData(normalizeTableData(groupedLeads))
-      }
+      const groupedLeads = {}
+      ownedlead.forEach((lead) => {
+        const followupClosing = [...(lead?.activityLog || [])]
+          .reverse()
+          .find((activity) => activity?.followupClosed === true)
+        const groupName =
+          leadGrouping === "followupClosedBy"
+            ? followupClosing?.submittedUser?.name || "Not follow-up closed"
+            : lead?.leadBy?.name || "Unknown"
+
+        if (!groupedLeads[groupName]) groupedLeads[groupName] = []
+        groupedLeads[groupName].push(lead)
+      })
+      setTableData(normalizeTableData(groupedLeads))
     } else {
       setTableData([])
     }
-  }, [ownedlead, ownLead])
+  }, [ownedlead, leadGrouping])
 
   const normalizeTableData = (data) => {
     if (Array.isArray(data)) return [{ staffName: null, leads: data }]
@@ -365,120 +326,7 @@ export default function OwnLeadList() {
     setselectedLeadId(item.leadId)
     sethistoryModal(true)
   }
-  const handleSelectedUser = (category, userId, userName) => {
-    setActiveUserId(userId)
-    setselecteduserName(userName)
-    setselectedCategory({
-      Id: category.Id,
-      categoryName: category.categoryName
-    })
-    const filteredloggedUserItem = targetData?.userWiseResults.filter(
-      (item) => item.userId === userId
-    )
-    const filteredselectedCategory =
-      filteredloggedUserItem[0].categories.filter(
-        (item) => item.categoryId === category.Id
-      )
-    const summary = filteredselectedCategory.reduce(
-      (acc, cur) => {
-        acc.target += Number(cur.target || 0)
-        acc.achieved += Number(cur.achieved || 0)
-        acc.balance += Number(cur.balance || 0)
-        return acc
-      },
-      { target: 0, achieved: 0, balance: 0 }
-    )
-
-    setselectedDataPopup(summary)
-    if (filteredselectedCategory && filteredselectedCategory.length) {
-      // setacheivedProducts(
-      //   filteredselectedCategory[0]?.products?.map((product) => ({
-      //     productname: product.name,
-      //     amount: product.achieved
-      //   })) || []
-      // )
-      setacheivedProducts(
-        filteredselectedCategory.flatMap((item) =>
-          (item.products || []).map((product) => ({
-            productname: product.name,
-            amount: product.achieved
-          }))
-        )
-      )
-    } else {
-      setacheivedProducts([])
-    }
-  }
-  console.log(targetData)
-  const handleMoreClick = (id, name) => {
-    const Datas = targetData?.userWiseResults
-    console.log(id)
-    console.log(name)
-    console.log("hh")
-    const filteredList = branchProduct
-      .filter(
-        (item) =>
-          item.selected?.some(
-            (selectedItem) => String(selectedItem.category_id) === String(id)
-          ) || String(item.category_id) === String(id)
-      )
-      .map((item) => item.productName || item.serviceName)
-    console.log(filteredList)
-    setproductList(filteredList)
-    setselectedCategory({ Id: id, categoryName: name })
-    console.log("J")
-    console.log(targetData)
-    console.log(loggedUser?._id)
-    const filteredloggedUserItem = Datas.filter(
-      (item) => item.userId === loggedUser._id
-    )
-    console.log("hhh")
-
-    console.log(Datas)
-    console.log("hhhh")
-    console.log(filteredloggedUserItem)
-    console.log(id)
-    // const filteredselectedCategory =
-    //   filteredloggedUserItem[0].categories.filter(
-    //     (item) => item.categoryId === id
-    //   )
-    const filteredselectedCategory = Datas.flatMap(
-      (user) => user.categories || []
-    ).filter((item) => item.categoryId === id)
-    console.log("Hh")
-    const summary = filteredselectedCategory.reduce(
-      (acc, cur) => {
-        acc.target += Number(cur.target || 0)
-        acc.achieved += Number(cur.achieved || 0)
-        acc.balance += Number(cur.balance || 0)
-        return acc
-      },
-      { target: 0, achieved: 0, balance: 0 }
-    )
-    console.log("hhh")
-    setselectedDataPopup(summary)
-    console.log(filteredselectedCategory && filteredselectedCategory.length)
-    if (filteredselectedCategory && filteredselectedCategory.length) {
-      setacheivedProducts((prev) => [
-        ...prev,
-        ...filteredselectedCategory.flatMap((item) =>
-          (item?.products || []).map((product) => ({
-            productname: product.name,
-            amount: product.achieved
-          }))
-        )
-      ])
-    } else {
-      setacheivedProducts([])
-    }
-    setOpenModal(true)
-  }
   const LeadRow = ({ item }) => {
-    console.log(item)
-if(item?.leadId==="00037"){
-console.log(item)}
-
-console.log(item?.mobile)
     const open = openRow === item._id
     const lastLog = item.activityLog?.[item.activityLog.length - 1]
 
@@ -488,7 +336,16 @@ console.log(item?.mobile)
           .split("/")
           .join("-")
       : "-"
-    console.log(item)
+    const productNames = (item?.leadFor || [])
+      .map(
+        (product) =>
+          product?.productorServiceName ||
+          product?.productorServiceId?.shortName ||
+          product?.productorServiceId?.productName ||
+          product?.productorServiceId?.serviceName
+      )
+      .filter(Boolean)
+      .join(", ") || "-"
     const isAllocatedToeditable = Array.isArray(item.activityLog)
       ? item.activityLog.some(
           (it) =>
@@ -496,26 +353,7 @@ console.log(item?.mobile)
             it?.taskClosed === false
         )
       : false
-    console.log(isAllocatedToeditable)
-
-    console.log(item?.leadBy)
-    console.log(loggedUser)
     const isManager = loggedUser?.role === "Manager" ? true : false
-    console.log(isManager)
-    console.log(isAllocatedToeditable)
-    console.log(
-      item?.activityLog?.length === 1
-        ? item?.leadBy?._id !== loggedUser?._id
-        : "0"
-    )
-    console.log(item)
-    console.log(
-      item?.activityLog?.length === 1
-        ? item?.leadBy?._id !== loggedUser?._id
-        : isManager
-          ? !isManager
-          : !isAllocatedToeditable
-    )
     return (
       <>
         {/* MAIN ROW */}
@@ -523,7 +361,7 @@ console.log(item?.mobile)
           onClick={() =>
             setOpenRow((prev) => (prev === item._id ? null : item._id))
           }
-          className={`cursor-pointer border transition-colors ${
+          className={`relative z-0 cursor-pointer border transition-colors hover:z-20 ${
             item?.leadLost
               ? "border-red-300 bg-red-100 hover:bg-red-200 [&>td]:border-red-200 [&>td]:bg-red-100 [&>td:first-child]:border-l-4 [&>td:first-child]:border-l-red-600"
               : item?.leadConfirmed
@@ -539,26 +377,25 @@ console.log(item?.mobile)
             )}
           </td>
 
-          <td className="w-[260px] min-w-[260px] max-w-[260px] px-3 py-2 border border-gray-200 uppercase text-xs">
+          <td className="relative border border-gray-200 px-3 py-2 text-xs uppercase whitespace-nowrap">
             <CustomerNameTooltip
               value={item.customerName?.customerName || item.customerName}
             />
           </td>
 
-          <td className="px-3 py-2 border border-gray-200 text-xs">
+          <td className="relative border border-gray-200 px-3 py-2 text-xs whitespace-nowrap">
             {item?.customerName?.mobile}
           </td>
 
-          <td className="px-3 py-2 border border-gray-200 max-w-[200px] text-xs">
-            <span
-              className="text-red-500 font-medium truncate block"
-              title={lastLog?.remarks}
-            >
-              {lastLog?.remarks || "-"}
-            </span>
+          <td className="relative border border-gray-200 px-3 py-2 text-xs whitespace-nowrap">
+            {leadViewMode === "product" ? (
+              <TextTooltip value={productNames} className="font-medium text-slate-700" />
+            ) : (
+              <TextTooltip value={lastLog?.remarks} className="font-medium text-red-500" />
+            )}
           </td>
 
-          <td className="px-3 py-2 border border-gray-200 text-xs text-center">
+          <td className="border border-gray-200 px-2 py-2 text-center text-xs whitespace-nowrap">
             {followupDate}
           </td>
 
@@ -580,10 +417,6 @@ console.log(item?.mobile)
           >
             <button
               onClick={() => {
-                console.log("hhhh")
-                console.log(ownLead)
-                console.log(isManager)
-                console.log(isAllocatedToeditable)
                 const breadcrumb = [
                   { label: "Lead", path: "", state: "" },
                   {
@@ -597,8 +430,6 @@ console.log(item?.mobile)
                   { label: "New Lead", path: "" }
                 ]
 
-                console.log(item)
-                console.log(loggedUser)
                 const hasOpenTaskForLoggedUser = item?.activityLog?.some(
                   (log) =>
                     log?.followupClosed === false &&
@@ -610,9 +441,6 @@ console.log(item?.mobile)
                     log?.taskallocatedTo?._id === loggedUser?._id &&
                     log?.taskTo === "followup"
                 )
-                console.log(hasOpenTaskForLoggedUser)
-              
-                console.log(item)
                 // const isReadOnly = item?.leadConfirmed
                 //   ? true
                 //   : item?.leadLost
@@ -649,14 +477,6 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
     : hasFollowupTaskForLoggedUser
       ? false
       : !isLeadOwner;
-console.log(item?.leadLost)
-console.log(item?.leadConfirmed)
-console.log(item?.reallocatedTo)
-console.log(hasOpenTaskForLoggedUser)
-console.log(hasFollowupTaskForLoggedUser)
-console.log(loggedUser?._id)
-console.log(item?.leadBy?._id)
-                console.log(isReadOnly)
 
                 loggedUser.role === "Admin"
                   ? navigate("/admin/transaction/lead/leadEdit", {
@@ -693,27 +513,29 @@ console.log(item?.leadBy?._id)
         {/* SECONDARY ROWS */}
         {open && (
           <>
-            <tr className="text-xs font-semibold bg-blue-50 border border-gray-200">
-              <td className="border border-gray-200 px-3 py-1" />
-              <td className="border border-gray-200 px-3 py-1">Lead By</td>
-              <td className="border border-gray-200 px-3 py-1">Assigned To</td>
-              <td className="border border-gray-200 px-3 py-1">Assigned By</td>
-              <td className="border border-gray-200 px-3 py-1 text-center">No.of Calls</td>
-              <td className="border border-gray-200 px-3 py-1">Lead Date</td>
-              <td className="border border-gray-200 px-3 py-1">Lead ID</td>
-              <td className="border border-gray-200 px-3 py-1">Product Name</td>
+            <tr className="border border-gray-200 bg-blue-50 text-[10px] font-semibold whitespace-nowrap">
+              <td className="border border-gray-200 px-1 py-1" />
+              <td className="border border-gray-200 px-1 py-1">Lead By</td>
+              <td className="border border-gray-200 px-1 py-1">Assigned To</td>
+              <td className="border border-gray-200 px-1 py-1">Assigned By</td>
+              <td className="border border-gray-200 px-1 py-1 text-center">No.of Calls</td>
+              <td className="border border-gray-200 px-1 py-1">Lead Date</td>
+              <td className="border border-gray-200 px-1 py-1">Lead ID</td>
+              <td className="border border-gray-200 px-1 py-1 whitespace-nowrap">
+                {leadViewMode === "product" ? "Last Remark" : "Product Name"}
+              </td>
             </tr>
 
-            <tr className="bg-slate-50 text-xs text-gray-600 border border-gray-200 whitespace-nowrap">
+            <tr className="relative z-10 border border-gray-200 bg-slate-50 text-xs text-gray-600 whitespace-nowrap hover:z-30">
               <td className="border border-gray-200 px-3 py-1" />
-              <td className="border border-gray-200 px-3 py-1">
-                {item?.leadBy?.name || "-"}
+              <td className="border border-gray-200 px-2 py-1">
+                <TextTooltip value={item?.leadBy?.name} />
               </td>
-              <td className="border border-gray-200 px-3 py-1">
-                {item?.taskallocatedTo?.name || "-"}
+              <td className="border border-gray-200 px-2 py-1">
+                <TextTooltip value={item?.taskallocatedTo?.name} />
               </td>
-              <td className="border border-gray-200 px-3 py-1">
-                {item?.taskallocatedBy?.name || "-"}
+              <td className="border border-gray-200 px-2 py-1">
+                <TextTooltip value={item?.taskallocatedBy?.name} />
               </td>
               <td className="border border-gray-200 px-3 py-1 text-center">
                 {item?.activityLog?.filter(
@@ -722,14 +544,18 @@ console.log(item?.leadBy?._id)
                     log?.nextFollowUpDate
                 ).length || 0}
               </td>
-              <td className="border border-gray-200 px-3 py-1">
-                {item.leadDate?.toString().split("T")[0] || "-"}
+              <td className="border border-gray-200 px-2 py-1">
+                <TextTooltip value={item.leadDate?.toString().split("T")[0]} />
               </td>
-              <td className="border border-gray-200 px-3 py-1">
-                {item?.leadId || "-"}
+              <td className="border border-gray-200 px-2 py-1">
+                <TextTooltip value={item?.leadId} />
               </td>
-              <td className="border border-gray-200 px-3 py-1 text-blue-600 font-medium text-left">
-                {(item?.leadFor[0]?.productorServiceId?.shortName||item?.leadFor[0]?.productorServiceId?.productName).toUpperCase()}
+              <td className="relative border border-gray-200 px-2 py-1 text-left">
+                {leadViewMode === "product" ? (
+                  <TextTooltip value={lastLog?.remarks} className="font-medium text-red-500" align="right" />
+                ) : (
+                  <TextTooltip value={productNames} className="font-medium text-blue-600" align="right" />
+                )}
               </td>
             </tr>
           </>
@@ -737,7 +563,6 @@ console.log(item?.leadBy?._id)
       </>
     )
   }
-  console.log("hhh")
   const getNetAmountTotal = (leads = []) =>
     leads.reduce((total, lead) => {
       const amount = Number(lead?.netAmount)
@@ -782,23 +607,33 @@ console.log(item?.leadBy?._id)
   )
 
   const renderTable = (groups) => (
-    <table className="w-full border-collapse border border-gray-200 text-sm">
+    <table className="w-full table-fixed border-collapse border border-gray-200 text-sm">
+      <colgroup>
+        <col className="w-[3%]" />
+        <col className="w-[24%]" />
+        <col className="w-[11%]" />
+        <col className="w-[22%]" />
+        <col className="w-[10%]" />
+        <col className="w-[7%]" />
+        <col className="w-[6%]" />
+        <col className="w-[17%]" />
+      </colgroup>
       <thead className="bg-blue-600 text-white text-xs sticky top-0 z-10">
         <tr>
-          <th className="border border-blue-500 w-5" />
-          <th className="w-[260px] min-w-[260px] max-w-[260px] border border-blue-500 px-3 py-2 text-left">Name</th>
-          <th className="border border-blue-500 px-3 py-2 text-left">Mobile</th>
-          <th className="border border-blue-500 px-3 py-2 text-left">
-            Last Remark
+          <th className="border border-blue-500" />
+          <th className="border border-blue-500 px-3 py-2 text-left whitespace-nowrap">Name</th>
+          <th className="border border-blue-500 px-2 py-2 text-left whitespace-nowrap">Mobile</th>
+          <th className="border border-blue-500 px-3 py-2 text-left whitespace-nowrap">
+            {leadViewMode === "product" ? "Product Name" : "Last Remark"}
           </th>
-          <th className="border border-blue-500 px-3 py-2 text-center">
+          <th className="border border-blue-500 px-2 py-2 text-center whitespace-nowrap">
             Follow-Up Date
           </th>
-          <th className="border border-blue-500 px-3 py-2 text-center">
+          <th className="border border-blue-500 px-2 py-2 text-center whitespace-nowrap">
             Event
           </th>
-          <th className="border border-blue-500 px-3 py-2 text-center">View</th>
-          <th className="border border-blue-500 px-3 py-2 text-right">
+          <th className="border border-blue-500 px-2 py-2 text-center whitespace-nowrap">View</th>
+          <th className="border border-blue-500 px-3 py-2 text-right whitespace-nowrap">
             Net Amount
           </th>
         </tr>
@@ -841,6 +676,33 @@ console.log(item?.leadBy?._id)
 
           return rows
         })}
+      </tbody>
+    </table>
+  )
+
+  const renderSummaryTable = (groups) => (
+    <table className="w-full border-collapse border border-gray-200 text-sm">
+      <thead className="sticky top-0 z-10 bg-blue-600 text-xs text-white">
+        <tr>
+          <th className="border border-blue-500 px-4 py-2 text-left">Staff</th>
+          <th className="border border-blue-500 px-4 py-2 text-right">Net Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {groups.map(({ staffName, leads }, index) => (
+          <tr key={`${staffName || "unknown"}-${index}`} className="border-b border-slate-200 bg-white hover:bg-slate-50">
+            <td className="px-4 py-3 text-xs font-semibold text-slate-700">
+              {staffName || "Unknown"}
+              <span className="ml-1 font-normal text-slate-500">({leads?.length || 0} Leads)</span>
+            </td>
+            <td className="px-4 py-3 text-right">
+              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">
+                Net Amount <IndianRupee className="h-3 w-3" />
+                {getNetAmountTotal(leads).toLocaleString("en-IN")}
+              </span>
+            </td>
+          </tr>
+        ))}
       </tbody>
     </table>
   )
@@ -965,7 +827,11 @@ console.log(item?.leadBy?._id)
                       value={leadStatusFilter}
                       onChange={(value) => {
                         setLeadStatusFilter(value)
-                        if (value !== "completed") setSelectedClosedByFilter("")
+                        if (value === "lost") {
+                          setLeadGrouping("leadBy")
+                          setSelectedTaskFilter("")
+                          setSelectedTaskStatusFilter("")
+                        }
                       }}
                       className="w-full"
                       options={[
@@ -976,7 +842,7 @@ console.log(item?.leadBy?._id)
                       ]}
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div ref={advancedFiltersRef} className="relative space-y-1">
                     <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">More filters</span>
                     <button
                       type="button"
@@ -992,6 +858,93 @@ console.log(item?.leadBy?._id)
                       Filters
                       <ChevronDown className={`h-3.5 w-3.5 transition ${isAdvancedFiltersOpen ? "rotate-180" : ""}`} />
                     </button>
+                    {isAdvancedFiltersOpen && (
+                      <div className="absolute right-0 top-[calc(100%+8px)] z-[60] w-[min(22rem,calc(100vw-3rem))] rounded-xl border border-slate-200 bg-white p-3 shadow-2xl shadow-slate-900/20">
+                        <div className="mb-3 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                              <SlidersHorizontal className="h-3.5 w-3.5" />
+                            </span>
+                            <div>
+                              <p className="text-xs font-bold text-slate-800">Filters</p>
+                              <p className="text-[10px] text-slate-500">Refine lead results</p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLeadGrouping("leadBy")
+                              setSelectedTaskFilter("")
+                              setSelectedTaskStatusFilter("")
+                            }}
+                            className="text-[10px] font-bold text-blue-600 hover:text-blue-800"
+                          >
+                            Clear all
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2.5">
+                          {(leadStatusFilter !== "live" || leadGrouping === "followupClosedBy") && (
+                            <div className="w-full space-y-1">
+                              <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Date range</span>
+                              <MyDatePicker
+                                setDates={setDates}
+                                dates={dates}
+                                compact
+                                fullWidth
+                                inlineOnMobile
+                                hideLabels={false}
+                                paymentHistoryStyle
+                              />
+                            </div>
+                          )}
+                          <label className="space-y-1">
+                            <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Filter by</span>
+                            <CustomSelect
+                              value={leadGrouping}
+                              onChange={setLeadGrouping}
+                              className="w-full"
+                              options={
+                                leadStatusFilter === "lost"
+                                  ? [{ value: "leadBy", label: "Lead By" }]
+                                  : [
+                                      { value: "leadBy", label: "Lead By" },
+                                      { value: "followupClosedBy", label: "F. Closed By" }
+                                    ]
+                              }
+                            />
+                          </label>
+                          {leadStatusFilter !== "lost" && <label className="space-y-1">
+                            <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Task</span>
+                            <CustomSelect
+                              value={selectedTaskFilter}
+                              onChange={(value) => {
+                                setSelectedTaskFilter(value)
+                                if (!value) setSelectedTaskStatusFilter("")
+                              }}
+                              placeholder="All tasks"
+                              className="w-full"
+                              options={[{ value: "", label: "All tasks" }, ...taskFilterOptions]}
+                            />
+                          </label>}
+                          {leadStatusFilter !== "lost" && selectedTaskFilter && (
+                            <label className="space-y-1">
+                              <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Task status</span>
+                              <CustomSelect
+                                value={selectedTaskStatusFilter}
+                                onChange={setSelectedTaskStatusFilter}
+                                placeholder="All tasks"
+                                className="w-full"
+                                options={[
+                                  { value: "", label: "All tasks" },
+                                  { value: "pending", label: "Pending" },
+                                  { value: "completed", label: "Completed" }
+                                ]}
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-1">
                     <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Action</span>
@@ -1008,84 +961,12 @@ console.log(item?.leadBy?._id)
                   </div>
                 </div>
 
-                {isAdvancedFiltersOpen && <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-[60] rounded-lg border border-slate-200 bg-white px-2.5 py-2 shadow-xl shadow-slate-900/15">
-                  <div className="mb-1.5 flex items-center gap-2">
-                    <span className="h-4 w-1 rounded-full bg-blue-500" />
-                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Refine results</span>
-                  </div>
-                  <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                  <label className="space-y-1">
-                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Lead by</span>
-                    <CustomSelect
-                      value={selectedLeadByFilter}
-                      onChange={setSelectedLeadByFilter}
-                      placeholder="All lead by"
-                      className="w-full"
-                      options={[{ value: "", label: "All lead by" }, ...userFilterOptions]}
-                    />
-                  </label>
-                  {leadStatusFilter !== "live" && (
-                    <div className="w-full space-y-1 sm:col-span-2 lg:col-span-1">
-                      <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Date range</span>
-                      <MyDatePicker
-                        setDates={setDates}
-                        dates={dates}
-                        compact
-                        fullWidth
-                        inlineOnMobile
-                        hideLabels={false}
-                        paymentHistoryStyle
-                      />
-                    </div>
-                  )}
-                  <label className="space-y-1">
-                    <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Task</span>
-                    <CustomSelect
-                      value={selectedTaskFilter}
-                      onChange={(value) => {
-                        setSelectedTaskFilter(value)
-                        if (!value) setSelectedTaskStatusFilter("")
-                      }}
-                      placeholder="All tasks"
-                      className="w-full"
-                      options={[{ value: "", label: "All tasks" }, ...taskFilterOptions]}
-                    />
-                  </label>
-                  {selectedTaskFilter && (
-                    <label className="space-y-1">
-                      <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Task status</span>
-                      <CustomSelect
-                        value={selectedTaskStatusFilter}
-                        onChange={setSelectedTaskStatusFilter}
-                        placeholder="All task statuses"
-                        className="w-full"
-                        options={[
-                          { value: "", label: "All task statuses" },
-                          { value: "pending", label: "Pending" },
-                          { value: "completed", label: "Completed" }
-                        ]}
-                      />
-                    </label>
-                  )}
-                  {leadStatusFilter === "completed" && (
-                    <label className="space-y-1">
-                      <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Closed by</span>
-                      <CustomSelect
-                        value={selectedClosedByFilter}
-                        onChange={setSelectedClosedByFilter}
-                        placeholder="All closed by"
-                        className="w-full"
-                        options={[{ value: "", label: "All closed by" }, ...userFilterOptions]}
-                      />
-                    </label>
-                  )}
-                  </div>
-                </div>}
               </div>
             </div>
 
             <div className="mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-white shadow-xl md:mx-3">
               <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 py-2 shadow-sm">
+                <div className="flex items-center gap-2">
                 {loggedUser?.role !== "Staff" ? (
                   <div className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 shadow-sm">
                     <span
@@ -1102,15 +983,19 @@ console.log(item?.leadBy?._id)
                       aria-label={ownLead ? "Show all leads" : "Show own leads"}
                       onClick={() => {
                         setTableData([])
-                        setownLead((prev) => !prev)
+                        setownLead((prev) => {
+                          const nextOwnLead = !prev
+                          if (nextOwnLead) setLeadViewMode("normal")
+                          return nextOwnLead
+                        })
                       }}
-                      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-emerald-200 ${
+                      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-emerald-200 ${
                         ownLead ? "bg-emerald-500" : "bg-slate-300"
                       }`}
                     >
                       <span
-                        className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-md transition-transform duration-300 ${
-                          ownLead ? "translate-x-5" : "translate-x-0.5"
+                        className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-md transition-transform duration-300 ${
+                          ownLead ? "translate-x-4" : "translate-x-0"
                         }`}
                       />
                     </button>
@@ -1118,6 +1003,28 @@ console.log(item?.leadBy?._id)
                 ) : (
                   <span />
                 )}
+                  {!ownLead && [
+                    { mode: "summary", label: "Summary Wise" },
+                    { mode: "product", label: "Product Wise" }
+                  ].map(({ mode, label }) => {
+                    const isActive = leadViewMode === mode
+                    return (
+                      <div key={mode} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 shadow-sm">
+                        <span className={`text-[11px] font-semibold ${isActive ? "text-emerald-700" : "text-slate-600"}`}>{label}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isActive}
+                          aria-label={label}
+                          onClick={() => setLeadViewMode((current) => current === mode ? "normal" : mode)}
+                          className={`relative h-5 w-9 shrink-0 overflow-hidden rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-200 ${isActive ? "bg-emerald-500" : "bg-slate-300"}`}
+                        >
+                          <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${isActive ? "translate-x-4" : "translate-x-0"}`} />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
 
                 {hasLeads && (
                   <div className="flex items-center gap-2">
@@ -1153,8 +1060,10 @@ console.log(item?.leadBy?._id)
                 </div>
               ) : (
                 <>
-                  <div className="min-h-0 flex-1 overflow-auto">
-                    {renderTable(visibleTableData)}
+                  <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+                    {leadViewMode === "summary"
+                      ? renderSummaryTable(visibleTableData)
+                      : renderTable(visibleTableData)}
                   </div>
                 </>
               )}
@@ -1170,52 +1079,6 @@ console.log(item?.leadBy?._id)
           />
         )}
 
-        <PerformanceModal
-          modalOpen={openModal}
-          splitType={targetData?.selectedMeasurementType}
-          selectedperiod={selectedPeriod}
-          allperiods={targetData?.periods}
-          onselectedPeriodChange={(val, val2) => {
-            setSelectedMonth(val2)
-            setselectedPeriod(val)
-          }}
-          onMonthChange={(val) => {
-            setacheivedProducts([])
-            setselectedDataPopup([])
-            setperiodMode(val)
-            setselecteduserName(null)
-          }}
-          onYearChange={(val) => {
-            setacheivedProducts([])
-            setselectedDataPopup([])
-            setSelectedYear(val)
-            setselecteduserName(null)
-          }}
-          productlist={productlist}
-          onClose={() => {
-            setselecteduserName(null)
-            setacheivedProducts([])
-            setOpenModal(false)
-            setActiveUserId(null)
-          }}
-          selectedMonth={periodMode}
-          selectedYear={selectedYear}
-          summary={{
-            target: selectedDatapopup?.target,
-            achieved: selectedDatapopup?.achieved,
-            balance:
-              selectedDatapopup?.achieved > selectedDatapopup?.target
-                ? 0
-                : selectedDatapopup?.balance
-          }}
-          products={achievedproducts}
-          targetData={targetData?.userWiseResults}
-          loggedUser={loggedUser}
-          selectedUser={selectedUserName}
-          category={selectedCategory}
-          handleSelectedUser={handleSelectedUser}
-          activeUserId={activeUserId}
-        />
       </div>
     </div>
   )

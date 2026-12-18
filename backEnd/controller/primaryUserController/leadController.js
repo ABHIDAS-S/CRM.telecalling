@@ -4741,10 +4741,10 @@ export const UpdateCollection = async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
       return res.status(400).json({ message: "Enter a valid email address" })
     }
-    if (
-      formData.registrationType === "regular" &&
-      !String(formData.registrationNo || "").trim()
-    ) {
+    const isRegularGstRegistration =
+      String(formData.registrationType || "").trim().toLowerCase() === "regular"
+    const gstNo = String(formData.gstNo ?? formData.registrationNo ?? "").trim()
+    if (isRegularGstRegistration && !gstNo) {
       return res.status(400).json({ message: "GST number is required" })
     }
 
@@ -4769,7 +4769,7 @@ export const UpdateCollection = async (req, res) => {
             email: formData.email,
             mobile: formData?.mobile,
             registrationType: formData?.registrationType,
-            registrationNo: formData?.registrationNo,
+            gstNo,
             country: formData?.country,
             state: formData?.state,
             city: formData?.city,
@@ -11386,6 +11386,7 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
           paymentDate: new Date(),
           receivedAmount,
           paymentVerified: false,
+          partnerSelection: collectionupdatedata?.partnerSelection || null,
           paymentEntries: normalizedPaymentEntries,
           receivedBy:
             collectionupdatedata?.receivedBy || null,
@@ -11476,6 +11477,18 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
           new: true
         }
       );
+
+    // A collection update can be saved from Follow-Up without calling the
+    // standalone collection endpoint, so persist its selected associate here.
+    if (
+      collectionupdatedata &&
+      Object.prototype.hasOwnProperty.call(collectionupdatedata, "partnerSelection")
+    ) {
+      await Customer.findByIdAndUpdate(
+        existingLead.customerName,
+        { $set: { partnerSelection: collectionupdatedata.partnerSelection || null } }
+      );
+    }
 
     return res.status(200).json({
       message: formData.followupType === "lost"
@@ -15521,7 +15534,7 @@ export const GetcollectionLeads = async (req, res) => {
       services
     ] = await Promise.all([
       Customer.find({ _id: { $in: [...ids.customers] } })
-        .select("customerName mobile email address1 address2 pincode country state city registrationType registrationNo partnerSelection")
+        .select("customerName mobile email address1 address2 pincode country state city registrationType gstNo registrationNo partnerSelection")
         .lean(),
 
       Partner.find({ _id: { $in: [...ids.partners] } })
@@ -16531,7 +16544,8 @@ export const GetownLeadList = async (req, res) => {
       categoryId,
       status = "all",
       leadBy,
-      closedBy,
+      followupClosedBy,
+      followupClosedOnly,
       taskId,
       taskStatus,
     } = req.query;
@@ -16615,6 +16629,11 @@ export const GetownLeadList = async (req, res) => {
     }
 
     const activityFilters = [];
+    if (String(followupClosedOnly).toLowerCase() === "true") {
+      activityFilters.push({
+        activityLog: { $elemMatch: { followupClosed: true } }
+      });
+    }
     const normalizedTaskStatus = String(taskStatus || "").toLowerCase();
     if (normalizedTaskStatus && !["pending", "completed"].includes(normalizedTaskStatus)) {
       return res.status(400).json({ message: "Invalid task status" });
@@ -16656,14 +16675,14 @@ export const GetownLeadList = async (req, res) => {
       });
     }
 
-    if (closedBy && normalizedStatus === "completed") {
-      if (!mongoose.Types.ObjectId.isValid(closedBy)) {
-        return res.status(400).json({ message: "Invalid closed-by user id" });
+    if (followupClosedBy) {
+      if (!mongoose.Types.ObjectId.isValid(followupClosedBy)) {
+        return res.status(400).json({ message: "Invalid follow-up closed-by user id" });
       }
       activityFilters.push({
         activityLog: {
           $elemMatch: {
-            submittedUser: new mongoose.Types.ObjectId(closedBy),
+            submittedUser: new mongoose.Types.ObjectId(followupClosedBy),
             followupClosed: true
           }
         }
@@ -16772,7 +16791,16 @@ export const GetownLeadList = async (req, res) => {
           break;
         case "New Leads":
         default:
-          query.leadDate = dateRange;
+          if (String(followupClosedOnly).toLowerCase() === "true") {
+            query.activityLog = {
+              $elemMatch: {
+                followupClosed: true,
+                submissionDate: dateRange
+              }
+            };
+          } else {
+            query.leadDate = dateRange;
+          }
           break;
       }
     }

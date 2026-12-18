@@ -206,6 +206,14 @@ function SectionTitle({ children }) {
   )
 }
 
+function RequiredMark() {
+  return (
+    <span style={{ color: "#dc2626", fontWeight: 800, fontSize: 13, marginLeft: 2 }}>
+      *
+    </span>
+  )
+}
+
 function Field({ label, error, children }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
@@ -270,7 +278,7 @@ function ModernSelect({
       style={{
         position: "relative",
         minWidth: 0,
-        zIndex: isOpen ? 50 : "auto"
+        zIndex: isOpen ? 100 : "auto"
       }}
     >
       <button
@@ -315,7 +323,7 @@ function ModernSelect({
           role="listbox"
           style={{
             position: "absolute",
-            zIndex: 40,
+            zIndex: 100,
             top: menuPlacement === "bottom" ? "calc(100% + 5px)" : "auto",
             bottom: menuPlacement === "top" ? "calc(100% + 5px)" : "auto",
             left: 0,
@@ -605,7 +613,8 @@ export function CollectionupdateModal({
       paymentMode: editData?.paymentMode ?? "",
       totalpaidAmountBefore: data?.totalPaidAmount,
       registrationType: data.customerName?.registrationType ?? "",
-      registrationNo: data.customerName?.registrationNo ?? "",
+      registrationNo:
+        data.customerName?.gstNo ?? data.customerName?.registrationNo ?? "",
       customerName: data.customerName?.customerName ?? "",
       address1: data.customerName?.address1 ?? "",
       address2: data.customerName?.address2 ?? "",
@@ -879,7 +888,10 @@ export function CollectionupdateModal({
     if (!formData.registrationType) {
       validationErrors.registrationType = "Select GST registration"
     }
-    if (formData.registrationType === "regular" && !formData.registrationNo?.trim()) {
+    if (
+      String(formData.registrationType).toLowerCase() === "regular" &&
+      !formData.registrationNo?.trim()
+    ) {
       validationErrors.registrationNo = "GST number is required"
     }
     if (Object.keys(validationErrors).length) {
@@ -904,6 +916,8 @@ export function CollectionupdateModal({
       totalNetAmount: totalNet,
       totalReceivedAmount: totalReceived,
       paymentMode: formData.paymentMode,
+      // Keep the selected associate available to every collection-save flow.
+      partnerSelection: formData.partnerSelection || null,
       updatedBy: loggedUser?._id
     }
     console.log(payload)
@@ -916,7 +930,7 @@ export function CollectionupdateModal({
     if (res?.status === 200) closemodal(false)
   }
 
-  const isRegular = formData.registrationType === "regular"
+  const isRegular = String(formData.registrationType).toLowerCase() === "regular"
   const balColor =
     totalBalance > 0 ? "#b45309" : totalBalance < 0 ? "#be123c" : "#166534"
   const toSafeUpper = (value) =>
@@ -1082,7 +1096,7 @@ export function CollectionupdateModal({
             gridTemplateColumns: "minmax(0,1fr) minmax(230px,260px) minmax(0,1fr)",
             gap: 8,
             padding: 10,
-            overflow: "hidden",
+            overflow: "visible",
             minHeight: 0,
             alignItems: "start",
             alignContent: "start"
@@ -1099,8 +1113,9 @@ export function CollectionupdateModal({
               display: "flex",
               flexDirection: "column",
               gap: 7,
-              overflow: "hidden",
-              minWidth: 0
+              overflow: "visible",
+              minWidth: 0,
+              position: "relative"
             }}
           >
             <SectionTitle>Customer Information</SectionTitle>
@@ -1112,7 +1127,7 @@ export function CollectionupdateModal({
                 style={readonly}
               />
             </Field>
-            <Field label="Address 1 *" error={error.address1}>
+            <Field label={<>Address 1<RequiredMark /></>} error={error.address1}>
               <input
                 name="address1"
                 value={formData.address1}
@@ -1150,7 +1165,7 @@ export function CollectionupdateModal({
                   onBlur={focusOff}
                 />
               </Field>
-              <Field label="Email *" error={error.email}>
+              <Field label={<>Email<RequiredMark /></>} error={error.email}>
                 <input
                   name="email"
                   value={formData.email}
@@ -1179,7 +1194,7 @@ export function CollectionupdateModal({
                   onBlur={focusOff}
                 />
               </Field>
-              <Field label="Country *" error={error.country}>
+              <Field label={<>Country<RequiredMark /></>} error={error.country}>
                 <ModernSelect
                   name="country"
                   value={formData.country}
@@ -1201,7 +1216,7 @@ export function CollectionupdateModal({
                 gap: 7
               }}
             >
-              <Field label="State *" error={error.state}>
+              <Field label={<>State<RequiredMark /></>} error={error.state}>
                 <ModernSelect
                   name="state"
                   value={formData.state}
@@ -1234,7 +1249,7 @@ export function CollectionupdateModal({
                 gap: 7
               }}
             >
-              <Field label="GST Registration *" error={error.registrationType}>
+              <Field label={<>GST Registration<RequiredMark /></>} error={error.registrationType}>
                 <ModernSelect
                   name="registrationType"
                   value={formData.registrationType}
@@ -1248,7 +1263,10 @@ export function CollectionupdateModal({
                   ]}
                 />
               </Field>
-              <Field label="GST No." error={error.registrationNo}>
+              <Field
+                label={<>GST No.{isRegular && <RequiredMark />}</>}
+                error={error.registrationNo}
+              >
                 <input
                   name="registrationNo"
                   value={formData.registrationNo}
@@ -1277,8 +1295,7 @@ export function CollectionupdateModal({
               flexDirection: "column",
               gap: 5,
               minWidth: 0,
-              position: "relative",
-              zIndex: 2
+              position: "relative"
             }}
           >
             <SectionTitle>Details</SectionTitle>
