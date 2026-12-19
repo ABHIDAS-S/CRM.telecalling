@@ -486,8 +486,6 @@ export const GetallfollowupList = async (req, res) => {
       bucketFetcher(allocatedByBuckets, "name"),
       bucketFetcher(submittedUserBuckets, "name"),
       bucketFetcher(leadForBuckets, "productName shortName firstStage"),
-      bucketFetcher(paymentEntryBuckets, "productName name"),
-      bucketFetcher(receivedByBuckets, "name"),
       Task.find({ _id: { $in: [...taskIds] } }).select("taskName").lean(),
       Task.find({ _id: { $in: [...taskByIds] } }).select("taskName").lean(),
     ]);
@@ -11182,20 +11180,19 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
       const requiredFields = [
         rndAllocation.projectManager,
         rndAllocation.subject,
-        rndAllocation.completionDate,
-        rndAllocation.completionTime
+        rndAllocation.deliveryDate
       ];
       if (requiredFields.some((value) => !String(value || "").trim())) {
         return res.status(400).json({
-          message: "Project manager, subject, completion date, and completion time are required"
+          message: "Project manager, subject, and delivery date are required"
         });
       }
 
       expectedCompletionDate = new Date(
-        `${rndAllocation.completionDate}T${rndAllocation.completionTime}`
+        `${rndAllocation.deliveryDate}T00:00:00`
       );
       if (Number.isNaN(expectedCompletionDate.getTime())) {
-        return res.status(400).json({ message: "Invalid completion date or time" });
+        return res.status(400).json({ message: "Invalid delivery date" });
       }
 
       [projectManager, codingAndQcTask] = await Promise.all([

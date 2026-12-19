@@ -709,7 +709,7 @@ export const GetallPartners = async (req, res) => {
 export const GetPartnerCustomers = async (req, res) => {
   try {
     const customers = await Customer.find({ isPartner: true })
-      .select("customerName")
+      .select("customerName contactPerson mobile")
       .sort({ customerName: 1 })
       .lean()
 

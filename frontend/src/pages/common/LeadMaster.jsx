@@ -31,7 +31,7 @@ import FullScreenLoader from "../../components/common/FullScreenLoader"
 const modernMenuSelectStyles = {
   control: (base, state) => ({
     ...base,
-    minHeight: 32,
+    minHeight: 28,
     borderRadius: 8,
     borderColor: state.isFocused ? "#1B2A4A" : "#e2e8f0",
     boxShadow: state.isFocused ? "0 0 0 4px rgba(27, 42, 74, 0.1)" : "0 1px 2px rgba(15, 23, 42, 0.05)",
@@ -39,11 +39,11 @@ const modernMenuSelectStyles = {
     backgroundColor: state.isDisabled ? "#f1f5f9" : "#ffffff",
     "&:hover": { borderColor: state.isFocused ? "#1B2A4A" : "#cbd5e1" }
   }),
-  valueContainer: (base) => ({ ...base, padding: "0 10px" }),
-  singleValue: (base) => ({ ...base, color: "#334155", fontWeight: 500 }),
-  placeholder: (base) => ({ ...base, color: "#94a3b8" }),
+  valueContainer: (base) => ({ ...base, padding: "0 8px" }),
+  singleValue: (base) => ({ ...base, color: "#334155", fontWeight: 500, fontSize: 12 }),
+  placeholder: (base) => ({ ...base, color: "#94a3b8", fontSize: 12 }),
   indicatorSeparator: () => ({ display: "none" }),
-  dropdownIndicator: (base) => ({ ...base, color: "#94a3b8", padding: 6 }),
+  dropdownIndicator: (base) => ({ ...base, color: "#94a3b8", padding: 4 }),
   menu: (base) => ({
     ...base,
     zIndex: 30,
@@ -55,7 +55,8 @@ const modernMenuSelectStyles = {
   menuPortal: (base) => ({ ...base, zIndex: 9999 }),
   option: (base, state) => ({
     ...base,
-    padding: "10px 12px",
+    padding: "6px 10px",
+    fontSize: 12,
     color: state.isSelected ? "#ffffff" : "#334155",
     backgroundColor: state.isSelected
       ? "#1B2A4A"
@@ -63,6 +64,14 @@ const modernMenuSelectStyles = {
         ? "#eff6ff"
         : "#ffffff",
     cursor: "pointer"
+  })
+}
+
+const compactPartnerSelectStyles = {
+  ...modernMenuSelectStyles,
+  option: (base, state) => ({
+    ...modernMenuSelectStyles.option(base, state),
+    padding: "5px 10px"
   })
 }
 
@@ -2044,7 +2053,16 @@ console.log(originalCustomerTableData)
           customerId: String(customer._id),
           value: String(customer._id),
           label: customer.customerName || "Unnamed partner",
-          mobile: customer.mobile || ""
+          contactPerson: customer.contactPerson || "",
+          mobile: customer.mobile || "",
+          searchText: [
+            customer.customerName,
+            customer.contactPerson,
+            customer.mobile
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
         })),
     [partnerCustomers]
   )
@@ -5648,10 +5666,10 @@ convertexcel
                             context === "menu" ? (
                               <div className="flex min-w-0 items-center justify-between gap-3 py-0.5">
                                 <div className="min-w-0">
-                                  <p className="truncate font-semibold text-slate-800">
+                                  <p className="truncate text-xs font-semibold text-slate-800">
                                     {option.label}
                                   </p>
-                                  <p className="truncate text-[11px] text-slate-500">
+                                  <p className="truncate text-[10px] text-slate-500">
                                     {option.mobile || "No mobile"}
                                     {option.productName && ` · ${option.productName}`}
                                   </p>
@@ -5692,7 +5710,7 @@ convertexcel
                           styles={{
                             control: (base, state) => ({
                               ...base,
-                              minHeight: 32,
+                              minHeight: 28,
                               borderRadius: 8,
                               borderColor: state.isFocused ? "#1B2A4A" : "#CBD5E1",
                               backgroundColor: state.isDisabled ? "#F1F5F9" : "#FFFFFF",
@@ -5714,24 +5732,24 @@ convertexcel
                             placeholder: (base) => ({
                               ...base,
                               color: "#94A3B8",
-                              fontSize: 13
+                              fontSize: 12
                             }),
                             singleValue: (base) => ({
                               ...base,
                               color: "#1E293B",
-                              fontSize: 13,
+                              fontSize: 12,
                               fontWeight: 600
                             }),
                             input: (base) => ({
                               ...base,
                               color: "#1E293B",
-                              fontSize: 13
+                              fontSize: 12
                             }),
                             indicatorSeparator: () => ({ display: "none" }),
                             dropdownIndicator: (base, state) => ({
                               ...base,
                               color: state.isFocused ? "#1B2A4A" : "#64748B",
-                              padding: 5,
+                              padding: 4,
                               "&:hover": { color: "#1B2A4A" }
                             }),
                             menu: (base) => ({
@@ -5745,13 +5763,13 @@ convertexcel
                             menuList: (base) => ({
                               ...base,
                               maxHeight: 240,
-                              padding: 4
+                              padding: 2
                             }),
                             option: (base, state) => ({
                               ...base,
-                              marginBottom: 2,
+                              marginBottom: 0,
                               borderRadius: 7,
-                              padding: "7px 9px",
+                              padding: "4px 8px",
                               color: "#1E293B",
                               backgroundColor: state.isSelected
                                 ? "#DBEAFE"
@@ -5853,7 +5871,7 @@ convertexcel
                       {...registerMain("email")}
                       disabled={isReadOnly}
                       placeholder="Email..."
-                      className={`h-8 w-full border border-gray-300 rounded px-3 text-sm outline-none bg-[#EEF2F8] ${
+                      className={`h-7 w-full border border-gray-300 rounded px-2 text-xs outline-none bg-[#EEF2F8] ${
                         isReadOnly ? "cursor-not-allowed opacity-70" : ""
                       }`}
                     />
@@ -5866,7 +5884,7 @@ convertexcel
                       {...registerMain("phone")}
                       disabled={isReadOnly}
                       placeholder="Landline..."
-                      className={`h-8 w-full border border-gray-300 rounded px-3 text-sm outline-none bg-[#EEF2F8] ${
+                      className={`h-7 w-full border border-gray-300 rounded px-2 text-xs outline-none bg-[#EEF2F8] ${
                         isReadOnly ? "cursor-not-allowed opacity-70" : ""
                       }`}
                     />
@@ -5883,7 +5901,7 @@ convertexcel
                         isMobileTypedByUser.current = true
                         mobileRegister.onChange(e)
                       }}
-                      className={`h-8 w-full border border-gray-300 rounded px-3 text-sm outline-none bg-[#EEF2F8] ${
+                      className={`h-7 w-full border border-gray-300 rounded px-2 text-xs outline-none bg-[#EEF2F8] ${
                         isReadOnly ? "cursor-not-allowed opacity-70" : ""
                       }`}
                     />
@@ -5937,21 +5955,41 @@ convertexcel
                       control={controlMain}
                       render={({ field }) => (
                         <Select
-                          value={partnerCustomerOptions
-                            .map((partnerCustomer) => ({
-                              value: partnerCustomer.value,
-                              label: `${partnerCustomer.label}${partnerCustomer.mobile ? ` - ${partnerCustomer.mobile}` : ""}`
-                            }))
-                            .find((option) => option.value === field.value) || null}
+                          value={
+                            partnerCustomerOptions.find(
+                              (option) => option.value === field.value
+                            ) || null
+                          }
                           onChange={(option) => field.onChange(option?.value || "")}
                           isDisabled={isReadOnly}
                           isSearchable
                           placeholder="Search or select partner"
-                          options={partnerCustomerOptions.map((partnerCustomer) => ({
-                            value: partnerCustomer.value,
-                            label: `${partnerCustomer.label}${partnerCustomer.mobile ? ` - ${partnerCustomer.mobile}` : ""}`
-                          }))}
-                          styles={modernMenuSelectStyles}
+                          options={partnerCustomerOptions}
+                          getOptionLabel={(option) => option.label}
+                          getOptionValue={(option) => option.value}
+                          filterOption={customFilter}
+                          formatOptionLabel={(option, { context }) =>
+                            context === "menu" ? (
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold text-slate-800">
+                                  {option.label}
+                                </p>
+                                <p className="truncate text-[10px] text-slate-500">
+                                  {option.contactPerson || "No contact person"}
+                                  {option.mobile && ` · ${option.mobile}`}
+                                </p>
+                              </div>
+                            ) : (
+                              `${option.label}${
+                                option.contactPerson
+                                  ? ` - ${option.contactPerson}`
+                                  : option.mobile
+                                    ? ` - ${option.mobile}`
+                                    : ""
+                              }`
+                            )
+                          }
+                          styles={compactPartnerSelectStyles}
                           menuPortalTarget={typeof document === "undefined" ? null : document.body}
                           noOptionsMessage={() => "No matching partner found"}
                         />
