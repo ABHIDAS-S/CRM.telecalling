@@ -84,6 +84,7 @@ export default function OwnLeadList() {
   const [historyList, setHistoryList] = useState([])
   const [openRow, setOpenRow] = useState(null)
   const [leadSearch, setLeadSearch] = useState("")
+  const [debouncedLeadSearch, setDebouncedLeadSearch] = useState("")
   const [selectedProductFilter, setSelectedProductFilter] = useState("")
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("")
   const [leadStatusFilter, setLeadStatusFilter] = useState("live")
@@ -154,6 +155,7 @@ export default function OwnLeadList() {
     leadGrouping,
     selectedTaskFilter,
     selectedTaskStatusFilter,
+    debouncedLeadSearch,
     currentPage
   }) => {
     const [productModel = "", productId = ""] = selectedProductFilter.split(":")
@@ -178,6 +180,7 @@ export default function OwnLeadList() {
         leadGrouping,
         selectedTaskFilter,
         selectedTaskStatusFilter,
+        debouncedLeadSearch,
         currentPage
       ],
       queryFn: async () => {
@@ -204,6 +207,7 @@ export default function OwnLeadList() {
             followupClosedOnly: leadGrouping === "followupClosedBy",
             taskId: selectedTaskFilter,
             taskStatus: selectedTaskStatusFilter,
+            search: debouncedLeadSearch.trim(),
             page: currentPage,
             limit: 50
           }
@@ -230,6 +234,7 @@ export default function OwnLeadList() {
     leadGrouping,
     selectedTaskFilter,
     selectedTaskStatusFilter,
+    debouncedLeadSearch,
     currentPage
   })
   const ownedlead = ownedLeadResponse?.data || []
@@ -302,6 +307,11 @@ export default function OwnLeadList() {
   }, [location?.state])
 
   useEffect(() => {
+    const timer = setTimeout(() => setDebouncedLeadSearch(leadSearch), 300)
+    return () => clearTimeout(timer)
+  }, [leadSearch])
+
+  useEffect(() => {
     setCurrentPage(1)
   }, [
     selecteduserBranch,
@@ -313,7 +323,8 @@ export default function OwnLeadList() {
     leadStatusFilter,
     leadGrouping,
     selectedTaskFilter,
-    selectedTaskStatusFilter
+    selectedTaskStatusFilter,
+    leadSearch
   ])
 
   useEffect(() => {
@@ -615,7 +626,7 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
                 .join(" ")
             )
 
-            return [customerName, ...productNames].some((value) =>
+            return [lead?.leadId, lead?.mobile, customerName, ...productNames].some((value) =>
               String(value).toLowerCase().includes(normalizedLeadSearch)
             )
           })

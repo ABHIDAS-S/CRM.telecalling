@@ -226,6 +226,7 @@ const activityLogItemSchema = new mongoose.Schema(
     nextFollowUpDate: { type: Date, default: null },
     allocationDate: { type: Date, default: null },
     allocationTime: { type: String, trim: true, default: "" },
+    deliveryDate: { type: Date, default: null },
     expectedCompletionDate: { type: Date, default: null },
     taskSubmissionDate: { type: Date, default: null },
     taskfromFollowup: { type: Boolean, default: false },

@@ -249,6 +249,7 @@ const toWorkItem = (lead) => ({
   taskSessions: lead.taskSessions || [],
   allocationDate: lead.allocationDate || "",
   allocationTime: lead.allocationTime || "",
+  deliveryDate: lead.deliveryDate || "",
   expectedCompletionDate: lead.expectedCompletionDate || "",
   taskTimeline: lead.taskTimeline || [],
   assignedTask: lead.assignedTask,
@@ -457,6 +458,7 @@ export default function ResearchandDevelopement() {
     setAllocation({
       allocationDate: toDateInputValue(item.followupClosedDate),
       allocationTime: getCurrentTime(),
+      deliveryDate: toDateInputValue(item.deliveryDate || item.followupClosedDate),
       assignedBy: loggedUser?.name || "",
       projectManager: item.projectManagerId || "",
       assignedDeveloper: item.assignedDeveloper || "",
@@ -555,6 +557,7 @@ export default function ResearchandDevelopement() {
         projectManager: allocation.projectManager,
         allocationDate: allocation.allocationDate,
         allocationTime: allocation.allocationTime,
+        deliveryDate: allocation.deliveryDate,
         expectedCompletionDate: allocation.expectedCompletionDate
           ? `${allocation.expectedCompletionDate}T${to24HourTime(allocation.expectedCompletionHour, allocation.expectedCompletionMinute, allocation.expectedCompletionPeriod)}`
           : "",
@@ -817,8 +820,8 @@ function WorkCard({ item, canOperate, isActive, onAllocate, onUpdate, onStart, o
   return <article className="p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-semibold text-blue-600">{item.id}</p><button type="button" onClick={() => onDescription(item)} className="mt-1 text-left text-sm font-semibold text-blue-600 hover:underline">{item.taskTitle || item.work}</button><p className="mt-1 text-xs text-slate-500">{item.customer}{item.assignedDeveloper ? ` · ${item.assignedDeveloper}` : ""}</p></div><Badge className={priorityStyles[item.priority]}>{item.priority}</Badge></div><div className="mt-3 flex items-center justify-between gap-3 text-xs"><span className="text-slate-500">Due: <strong className="font-medium text-slate-700">{item.due}</strong></span><Badge className={statusStyles[item.status]}>{item.status}</Badge></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={startDisabled} onClick={() => onStart(item)} className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-bold ${startClass}`}><Play size={13} strokeWidth={2.5} />{isCompleted ? "Completed" : startedAt ? `Running · ${workedDuration}` : "Start"}</button><button type="button" disabled={!isAllocated || !canOperate || !isActive || isStartEndBlocked} onClick={() => onEnd(item)} className="inline-flex items-center gap-1.5 rounded-md bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-600 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-300"><Square size={12} />End</button>{isAllocated && <button type="button" onClick={() => onTimeline(item)} className="inline-flex items-center gap-1.5 rounded-md bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-violet-600"><Clock3 size={13} />Timeline</button>}<button type="button" onClick={() => isAllocated ? onUpdate(item) : onAllocate(item)} className="inline-flex items-center gap-1.5 rounded-md bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-600 transition hover:bg-blue-100">{isAllocated ? <Pencil size={13} /> : <UserRoundCheck size={13} />}{isAllocated ? "Task acceptance" : "Allocate work"}</button>{(isAllocated || item.status === "New") && <button type="button" onClick={() => onReject(item)} className="inline-flex items-center gap-1.5 rounded-md bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-100"><X size={13} /></button>}</div></article>
 }
 
-function ModalShell({ title, subtitle, children, onClose, scrollable = true }) {
-  return <div className="fixed inset-0 z-50 flex items-end bg-slate-950/40 p-0 backdrop-blur-[1px] sm:items-center sm:justify-center sm:p-4"><section role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-2xl sm:rounded-2xl"><header className="z-10 shrink-0 flex items-start justify-between gap-4 border-b border-slate-100 bg-white px-5 py-4"><div><p className="text-sm font-bold text-slate-900">{title}</p><p className="mt-0.5 text-xs text-slate-500">{subtitle}</p></div><button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"><X size={18} /></button></header><div className={scrollable ? "min-h-0 flex-1 overflow-y-auto" : "contents"}>{children}</div></section></div>
+function ModalShell({ title, subtitle, children, onClose, scrollable = true, className = "" }) {
+  return <div className="fixed inset-0 z-50 flex items-end bg-slate-950/40 p-0 backdrop-blur-[1px] sm:items-center sm:justify-center sm:p-4"><section role="dialog" aria-modal="true" aria-label={title} className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-2xl sm:rounded-2xl ${className}`}><header className="z-10 shrink-0 flex items-start justify-between gap-4 border-b border-slate-100 bg-white px-5 py-4"><div><p className="text-sm font-bold text-slate-900">{title}</p><p className="mt-0.5 text-xs text-slate-500">{subtitle}</p></div><button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"><X size={18} /></button></header><div className={scrollable ? "min-h-0 flex-1 overflow-y-auto" : "contents"}>{children}</div></section></div>
 }
 
 function Field({ label, children }) {
@@ -830,45 +833,48 @@ const selectClass = "h-10 w-full cursor-pointer rounded-lg border border-slate-2
 
 function AllocationModal({ work, value, developmentStaff, projectManagers, onChange, onClose, onSubmit }) {
   const set = (key, nextValue) => onChange((current) => ({ ...current, [key]: nextValue }))
-  return <ModalShell title="Allocate development work" subtitle={`${work.id} · ${work.work}`} onClose={onClose} scrollable={false}>
+  return <ModalShell title="Allocate development work" subtitle={`${work.id} · ${work.work}`} onClose={onClose} scrollable={false} className="sm:max-w-5xl">
     <form onSubmit={onSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
-        <div className="grid gap-x-4 gap-y-3 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs text-slate-600 sm:grid-cols-3">
+      <div className="grid gap-4 overflow-y-auto p-4 lg:grid-cols-2 lg:overflow-visible">
+        <div className="grid gap-x-4 gap-y-3 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs text-slate-600 sm:grid-cols-3 lg:col-span-2">
           <span><strong className="block text-slate-800">{work.customer}</strong>Customer</span>
           <span><strong className="block text-slate-800">{work.id}</strong>Lead Id</span>
           <span><strong className="block text-slate-800">R&D</strong>Department</span>
-          <span><strong className="block text-slate-800">{formatDate(value.allocationDate)}</strong>Allocation date</span>
+          <span><strong className="block text-slate-800">{formatDate(value.deliveryDate)}</strong>Delivery date</span>
           <span><strong className="block text-slate-800">{value.allocationTime || "-"}</strong>Allocation time</span>
           <span><strong className="block text-slate-800">Pending</strong>Initial status</span>
         </div>
 
-        <section className="rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50/80 to-slate-50 p-3.5">
+        <div className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 via-white to-indigo-50/70 p-4 shadow-sm">
+        <section className="rounded-xl border border-blue-100 bg-white/90 p-3 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-blue-600 text-white shadow-sm"><CalendarDays size={15} /></span><div><p className="text-xs font-bold text-slate-800">Allocation schedule</p><p className="text-[10px] text-slate-500">Adjust the date before assigning this work.</p></div></div>
-            <label className="block min-w-[190px]"><span className="sr-only">Allocation date</span><input required type="date" value={value.allocationDate} onChange={(event) => set("allocationDate", event.target.value)} className="h-10 w-full cursor-pointer rounded-lg border border-blue-200 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm outline-none transition hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
+            <div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md"><CalendarDays size={16} /></span><div><p className="text-xs font-bold text-slate-800">Delivery date</p><p className="text-[10px] text-slate-500">Set when this work must be delivered.</p></div></div>
+            <label className="block min-w-[190px]"><span className="sr-only">Delivery date</span><input required type="date" value={value.deliveryDate} onChange={(event) => set("deliveryDate", event.target.value)} className="h-10 w-full cursor-pointer rounded-lg border border-blue-200 bg-blue-50/40 px-3 text-sm font-semibold text-slate-800 shadow-sm outline-none transition hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
           </div>
         </section>
 
-        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <Field label="Assigned by"><input readOnly value={value.assignedBy || "-"} className={inputClass} /></Field>
-          <Field label="Project Manager"><select required value={value.projectManager} onChange={(e) => set("projectManager", e.target.value)} className={selectClass} disabled={projectManagers.length === 0}><option value="">{projectManagers.length ? "Select project manager" : "No staff available"}</option>{projectManagers.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
-          <Field label="Assigned developer"><select required value={value.assignedDeveloper} onChange={(e) => set("assignedDeveloper", e.target.value)} className={selectClass} disabled={developmentStaff.length === 0}><option value="">{developmentStaff.length ? "Select R&D staff" : "No R&D staff available"}</option>{developmentStaff.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
-          <Field label="Priority"><select value={value.priority} onChange={(e) => set("priority", e.target.value)} className={selectClass}>{["High", "Medium", "Low"].map((priority) => <option key={priority}>{priority}</option>)}</select></Field>
-          <section className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+          <section className="rounded-xl border border-indigo-100 bg-white/90 p-3 shadow-sm">
             <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-600 text-white shadow-sm"><CalendarDays size={14} /></span><div><p className="text-xs font-bold text-slate-800">Delivery schedule</p><p className="text-[10px] text-slate-500">Set the allocation and expected completion schedule.</p></div></div>
-              <span className="rounded-full bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-700">12-hour time</span>
+              <div className="flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-indigo-600 text-white shadow-sm"><Clock3 size={14} /></span><div><p className="text-xs font-bold text-slate-800">Work schedule</p><p className="text-[10px] text-slate-500">Allocation and completion planning.</p></div></div>
+              <span className="rounded-full bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-700">Select time</span>
             </div>
-            <div className="grid min-w-0 gap-3 sm:grid-cols-3">
+            <div className="grid min-w-0 gap-3 sm:grid-cols-3 lg:grid-cols-3">
               <label className="block min-w-0"><span className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-600"><CalendarDays size={12} className="text-blue-600" /> Allocation date</span><div className="relative"><input required type="date" value={value.allocationDate} onChange={(e) => set("allocationDate", e.target.value)} className="h-10 min-w-0 w-full rounded-lg border border-blue-100 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm outline-none transition hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></div></label>
-              <label className="block min-w-0"><span className="mb-1.5 block text-[11px] font-semibold text-slate-600">Target date</span><input type="date" min={toDateInputValue(value.allocationDate)} value={value.expectedCompletionDate} onChange={(e) => set("expectedCompletionDate", e.target.value)} className="h-10 min-w-0 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
-              <div className="min-w-0"><span className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-600"><Clock3 size={12} className="text-blue-600" /> Target time</span><div className="flex h-10 min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100"><label className="min-w-0 flex-1"><span className="sr-only">Expected completion hour</span><select value={value.expectedCompletionHour} onChange={(e) => set("expectedCompletionHour", e.target.value)} className="h-8 w-full min-w-0 bg-transparent px-1 text-center text-sm font-semibold text-slate-800 outline-none"><option value="">HH</option>{Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0")).map((hour) => <option key={hour} value={hour}>{hour}</option>)}</select></label><span className="text-base font-semibold text-slate-300">:</span><label className="min-w-0 flex-1"><span className="sr-only">Expected completion minute</span><select value={value.expectedCompletionMinute} onChange={(e) => set("expectedCompletionMinute", e.target.value)} className="h-8 w-full min-w-0 bg-transparent px-1 text-center text-sm font-semibold text-slate-800 outline-none">{Array.from(new Set(["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55", value.expectedCompletionMinute].filter(Boolean))).sort().map((minute) => <option key={minute} value={minute}>{minute}</option>)}</select></label><span className="h-5 w-px bg-slate-200" /><label className="min-w-0 flex-[1.15]"><span className="sr-only">Expected completion period</span><select value={value.expectedCompletionPeriod} onChange={(e) => set("expectedCompletionPeriod", e.target.value)} className="h-8 w-full min-w-0 bg-transparent px-1 text-center text-xs font-bold text-blue-700 outline-none"><option>AM</option><option>PM</option></select></label></div></div>
+              <label className="block min-w-0"><span className="mb-1.5 block text-[11px] font-semibold text-slate-600">Completion date</span><input type="date" min={toDateInputValue(value.allocationDate)} value={value.expectedCompletionDate} onChange={(e) => set("expectedCompletionDate", e.target.value)} className="h-10 min-w-0 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
+              <label className="block min-w-0"><span className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-600"><Clock3 size={12} className="text-blue-600" /> Completion time</span><input type="time" value={value.expectedCompletionHour ? to24HourTime(value.expectedCompletionHour, value.expectedCompletionMinute, value.expectedCompletionPeriod) : ""} onChange={(event) => { const time = to12HourTimeParts(event.target.value); set("expectedCompletionHour", time.hour); set("expectedCompletionMinute", time.minute); set("expectedCompletionPeriod", time.period) }} className="h-10 min-w-0 w-full cursor-pointer rounded-lg border border-blue-200 bg-blue-50/40 px-3 text-sm font-semibold text-slate-800 shadow-sm outline-none transition hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
             </div>
           </section>
         </div>
-
-        <Field label="Task title"><input required value={value.taskTitle} onChange={(e) => set("taskTitle", e.target.value)} placeholder="Enter a clear task title" className={inputClass} /></Field>
-        <Field label="Task description"><textarea required rows="5" value={value.allocationDescription} onChange={(e) => set("allocationDescription", e.target.value)} placeholder="Describe the work to be completed..." className="min-h-[120px] w-full resize-y rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100" /></Field>
+        <div className="space-y-4">
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <Field label="Assigned by"><input readOnly value={value.assignedBy || "-"} className={inputClass} /></Field>
+            <Field label="Project Manager"><select required value={value.projectManager} onChange={(e) => set("projectManager", e.target.value)} className={selectClass} disabled={projectManagers.length === 0}><option value="">{projectManagers.length ? "Select project manager" : "No staff available"}</option>{projectManagers.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
+            <Field label="Assigned developer"><select required value={value.assignedDeveloper} onChange={(e) => set("assignedDeveloper", e.target.value)} className={selectClass} disabled={developmentStaff.length === 0}><option value="">{developmentStaff.length ? "Select R&D staff" : "No R&D staff available"}</option>{developmentStaff.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
+            <Field label="Priority"><select value={value.priority} onChange={(e) => set("priority", e.target.value)} className={selectClass}>{["High", "Medium", "Low"].map((priority) => <option key={priority}>{priority}</option>)}</select></Field>
+          </div>
+          <Field label="Task title"><input required value={value.taskTitle} onChange={(e) => set("taskTitle", e.target.value)} placeholder="Enter a clear task title" className={inputClass} /></Field>
+          <Field label="Task description"><textarea required rows="3" value={value.allocationDescription} onChange={(e) => set("allocationDescription", e.target.value)} placeholder="Describe the work to be completed..." className="min-h-[86px] w-full resize-y rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100" /></Field>
+        </div>
       </div>
       <footer className="z-20 shrink-0 flex justify-end gap-3 border-t border-slate-100 bg-white/95 px-5 py-4 shadow-[0_-8px_20px_rgba(15,23,42,0.06)] backdrop-blur"><button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100">Cancel</button><button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"><Save size={15} /> Allocate task</button></footer>
     </form>

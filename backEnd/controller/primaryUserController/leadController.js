@@ -16523,6 +16523,7 @@ export const GetownLeadList = async (req, res) => {
       followupClosedOnly,
       taskId,
       taskStatus,
+      search = "",
       page = "1",
       limit = "50",
     } = req.query;
@@ -16602,6 +16603,30 @@ export const GetownLeadList = async (req, res) => {
     } else if (["live", "other"].includes(normalizedStatus)) {
       query.leadConfirmed = { $ne: true };
       query.leadLost = { $ne: true };
+    }
+
+    const normalizedSearch = String(search || "").trim();
+    if (normalizedSearch) {
+      const escapedSearch = normalizedSearch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const searchExpression = new RegExp(escapedSearch, "i");
+      const [customers, products, services] = await Promise.all([
+        Customer.find({ customerName: searchExpression }).select("_id").lean(),
+        Product.find({ $or: [{ productName: searchExpression }, { shortName: searchExpression }] }).select("_id").lean(),
+        Service.find({ $or: [{ productName: searchExpression }, { serviceName: searchExpression }, { shortName: searchExpression }] }).select("_id").lean()
+      ]);
+      const customerIds = customers.map((customer) => customer._id);
+      const productOrServiceIds = [...products, ...services].map((item) => item._id);
+      const searchFilters = [
+        { leadId: searchExpression },
+        { mobile: searchExpression },
+        { phone: searchExpression },
+        { email: searchExpression }
+      ];
+      if (customerIds.length) searchFilters.push({ customerName: { $in: customerIds } });
+      if (productOrServiceIds.length) {
+        searchFilters.push({ leadFor: { $elemMatch: { productorServiceId: { $in: productOrServiceIds } } } });
+      }
+      query.$and = [...(query.$and || []), { $or: searchFilters }];
     }
 
     if (leadBy) {
@@ -17272,6 +17297,7 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
           taskSessions: "$rndTaskState.taskSessions",
           allocationDate: "$rndTaskState.allocationDate",
           allocationTime: "$rndTaskState.allocationTime",
+          deliveryDate: "$rndTaskState.deliveryDate",
           expectedCompletionDate: "$rndTaskState.expectedCompletionDate",
           taskTitle: "$rndTaskState.taskTitle",
           allocationDescription: "$rndTaskState.allocationDescription",
@@ -17635,6 +17661,7 @@ export const TransferResearchAndDevelopmentTask = async (req, res) => {
       taskallocatedToModel: "Staff",
       allocationDate: now,
       allocationTime: now.toTimeString().slice(0, 5),
+      deliveryDate: currentAllocation.deliveryDate || null,
       expectedCompletionDate: nextExpectedCompletionDate,
       taskTitle: currentAllocation.taskTitle || "Coding & QC",
       allocationDescription: currentAllocation.allocationDescription || "",
@@ -17688,6 +17715,7 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
       projectManager,
       allocationDate,
       allocationTime,
+      deliveryDate,
       expectedStartDate,
       expectedCompletionDate,
       taskTitle,
@@ -17712,6 +17740,13 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Allocation date and time are required"
+      });
+    }
+
+    if (!deliveryDate || Number.isNaN(new Date(deliveryDate).getTime())) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid delivery date is required"
       });
     }
 
@@ -17782,6 +17817,7 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
       taskallocatedToModel: "Staff",
       allocationDate: allocationDate ? new Date(allocationDate) : new Date(),
       allocationTime: String(allocationTime || "").trim(),
+      deliveryDate: new Date(deliveryDate),
       expectedCompletionDate: expectedCompletionDate ? new Date(expectedCompletionDate) : null,
       taskTitle: String(taskTitle || "").trim(),
       allocationDescription: String(allocationDescription || "").trim(),
