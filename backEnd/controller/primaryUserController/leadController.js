@@ -15243,7 +15243,9 @@ export const GetcollectionLeads = async (req, res) => {
       loggeduserby,
       verified,
       verifiedFrom,
-      verifiedTo
+      verifiedTo,
+      accountsList,
+      forceClosedOnly
     } = req.query;
 
 
@@ -15283,7 +15285,7 @@ export const GetcollectionLeads = async (req, res) => {
       );
     };
 
-    const leads = await LeadMaster.find({
+    const collectionQuery = {
       leadBranch: branchId,
       activityLog: {
         $elemMatch: {
@@ -15291,7 +15293,35 @@ export const GetcollectionLeads = async (req, res) => {
           followupClosed: true
         }
       }
-    })
+    };
+    // Preserve the accountant view, including force-closed leads with no
+    // matching payment. Other users can be filtered before loading histories.
+    if (!accountantMode || accountsList === "true") {
+      const paymentMatch = { paymentVerified: verifiedBool };
+      if (verifiedBool && (verifiedFromDate || verifiedToDate)) {
+        paymentMatch.verifiedAt = {
+          ...(verifiedFromDate ? { $gte: verifiedFromDate } : {}),
+          ...(verifiedToDate ? { $lte: verifiedToDate } : {})
+        };
+      }
+      const matchingPayment = { paymentHistory: { $elemMatch: paymentMatch } };
+      if (accountantMode) {
+        if (forceClosedOnly === "true") {
+          collectionQuery.forcefullyClosedTarget = true;
+        } else if (forceClosedOnly === "false") {
+          collectionQuery.forcefullyClosedTarget = { $ne: true };
+          Object.assign(collectionQuery, matchingPayment);
+        } else {
+          collectionQuery.$or = [matchingPayment, { forcefullyClosedTarget: true }];
+        }
+      } else if (verifiedBool) {
+        Object.assign(collectionQuery, matchingPayment);
+      } else {
+        collectionQuery.$or = [matchingPayment, { balanceAmount: { $gt: 0 } }];
+      }
+    }
+
+    const leads = await LeadMaster.find(collectionQuery)
       .select({
         leadId: 1,
         leadDate: 1,
@@ -15642,7 +15672,11 @@ export const GetcollectionLeads = async (req, res) => {
           leadFor: hydratedLeadFor,
           paymentHistory: hydratedPayments,
           allPaymentHistory,
-          originalpaymentHistory: lead?.paymentHistory,
+          // The accounts collection editor only reads the last original
+          // payment; the full history remains available in allPaymentHistory.
+          originalpaymentHistory: accountsList === "true"
+            ? paymentHistory.slice(-1)
+            : lead?.paymentHistory,
           activityLog: hydratedActivityLog,
           taskallocatedTo: lastAllocatedActivity?.taskallocatedTo || null,
           taskallocatedBy: lastAllocatedActivity?.taskallocatedBy || null,

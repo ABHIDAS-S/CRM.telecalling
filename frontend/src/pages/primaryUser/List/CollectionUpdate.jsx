@@ -139,7 +139,7 @@ export default function CollectionUpdate() {
   } = UseFetch(
     selectedreduxbranch &&
       loggedUser &&
-      `/lead/collectionLeads?selectedBranch=${selectedreduxbranch}&verified=${verifiedLead}&isAccountant=${isdepartmentisAccountant}&loggeduserby=${loggedUser._id}&verifiedFrom=${approvedFromDate}&verifiedTo=${approvedToDate}`
+      `/lead/collectionLeads?selectedBranch=${selectedreduxbranch}&verified=${verifiedLead}&isAccountant=${isdepartmentisAccountant}&loggeduserby=${loggedUser._id}&verifiedFrom=${approvedFromDate}&verifiedTo=${approvedToDate}&accountsList=${loggedUser?.department?._id === "670c863652847bbebbd35743" || loggedUser?.department?.department === "Accounts"}&forceClosedOnly=${!verifiedLead && isforcefullyclosed}`
   )
   console.log(selectedreduxbranch)
   console.log(verifiedLead)
@@ -304,10 +304,7 @@ export default function CollectionUpdate() {
         const filteredforcefullyleads = collectionlead.filter(
           (item) => item.forcefullyClosedTarget
         )
-        if (filteredforcefullyleads.length) {
-          setforcefullyClosedLeads(normalizeTableData(filteredforcefullyleads))
-          console.log("Hhh")
-        }
+        setforcefullyClosedLeads(normalizeTableData(filteredforcefullyleads))
         const filteredCollectionleads = collectionlead.filter(
           (item) =>
             item.paymentHistory?.length > 0 && !item.forcefullyClosedTarget
@@ -1092,14 +1089,14 @@ export default function CollectionUpdate() {
               )}
             </div>
 
-            {!isdepartmentisAccountant && verifiedLead && (
+            {verifiedLead && (
               <div className="flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2">
                 <input
                   type="date"
                   value={approvedFromDate}
                   max={approvedToDate || undefined}
                   onChange={(event) => setApprovedFromDate(event.target.value)}
-                  aria-label="Approved from date"
+                  aria-label="Verified from date"
                   className="h-7 w-[118px] rounded border border-emerald-200 bg-white px-1.5 text-[11px] text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                 />
                 <span className="text-xs font-semibold text-emerald-700">to</span>
@@ -1108,7 +1105,7 @@ export default function CollectionUpdate() {
                   value={approvedToDate}
                   min={approvedFromDate || undefined}
                   onChange={(event) => setApprovedToDate(event.target.value)}
-                  aria-label="Approved to date"
+                  aria-label="Verified to date"
                   className="h-7 w-[118px] rounded border border-emerald-200 bg-white px-1.5 text-[11px] text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                 />
               </div>
@@ -1178,6 +1175,7 @@ export default function CollectionUpdate() {
                   checked={verifiedLead}
                   onChange={() => {
                     setTableData([])
+                    setisforcefullyclosed(false)
                     setverifiedLead((previous) => !previous)
                   }}
                   className="sr-only"

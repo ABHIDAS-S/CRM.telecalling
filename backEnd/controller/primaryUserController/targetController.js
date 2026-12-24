@@ -2912,6 +2912,15 @@ export const gettargetResult = async (req, res) => {
       return user;
     };
 
+    const leadsByPrimaryCategory = new Map();
+    for (const lead of leads) {
+      const categoryId = getItemMeta(getPrimaryLeadItem(lead))?.categoryId;
+      if (!categoryId) continue;
+      const key = String(categoryId);
+      if (!leadsByPrimaryCategory.has(key)) leadsByPrimaryCategory.set(key, []);
+      leadsByPrimaryCategory.get(key).push(lead);
+    }
+
     const awardedIncentives = new Set();
 
     for (const config of targetConfigs) {
@@ -3009,7 +3018,7 @@ export const gettargetResult = async (req, res) => {
         */
         // Target achievement is determined by verification month, not lead date.
         // `leads` also includes older leads with a payment verified this month.
-        for (const lead of leads) {
+        for (const lead of leadsByPrimaryCategory.get(configCategoryId) || []) {
           const categoryItems = getLeadCategoryItems(
             lead,
             configCategoryId
@@ -3406,103 +3415,6 @@ export const gettargetResult = async (req, res) => {
       ),
     ];
 
-const categoryId = new mongoose.Types.ObjectId("66f2868a9a1fccd827f23af3");
-const leadBranchId = new mongoose.Types.ObjectId("66f7b26c1e7129afd9aee189"); // from params
-
-const valuecheck = await LeadMaster.aggregate([
-  // 1. Ensure paymentHistory exists and is non-empty
-  {
-    $match: {
-      paymentHistory: { $exists: true, $type: "array", $ne: [] }
-    }
-  },
-
-  // 2. Unwind leadFor
-  {
-    $unwind: "$leadFor"
-  },
-
-  // 3. Join with product collection
-  {
-    $lookup: {
-      from: "products",
-      localField: "leadFor.productorServiceId",
-      foreignField: "_id",
-      as: "productInfo"
-    }
-  },
-  {
-    $unwind: "$productInfo"
-  },
-
-  // 4. Unwind selected array
-  {
-    $unwind: "$productInfo.selected"
-  },
-
-  // 5. Filter by category_id
-  {
-    $match: {
-      "productInfo.selected.category_id": categoryId
-    }
-  },
-
-  // 6. Group back to one doc per lead
-  {
-    $group: {
-      _id: "$_id",
-      doc: { $first: "$$ROOT" },
-      matchedProductIds: { $addToSet: "$productInfo._id" }
-    }
-  },
-
-  // 7. Restore original document
-  {
-    $replaceWith: "$doc"
-  },
-
-  // 8. Filter by leadBranch
-  {
-    $match: {
-      leadBranch: leadBranchId
-    }
-  },
-
-  // 9. Payment filter: Jul–Sep & paymentVerified = true
-  {
-    $addFields: {
-      hasQualifiedPayment: {
-        $anyElementTrue: {
-          $map: {
-            input: "$paymentHistory",
-            as: "p",
-            in: {
-              $and: [
-                { $eq: ["$$p.paymentVerified", true] },
-                {
-                  $and: [
-                    { $gte: ["$$p.paymentDate", new Date("2026-07-01T00:00:00Z")] },
-                    { $lte: ["$$p.paymentDate", new Date("2026-09-30T23:59:59.999Z")] }
-                  ]
-                }
-              ]
-            }
-          }
-        }
-      }
-    }
-  },
-  {
-    $match: {
-      hasQualifiedPayment: true
-    }
-  },
-  {
-    $project: {
-      hasQualifiedPayment: 0
-    }
-  }
-]);
     return res.status(200).json({
       success: true,
       data: {
@@ -3515,7 +3427,6 @@ const valuecheck = await LeadMaster.aggregate([
           targetConfigs[0]?.measurementType || "",
         selectedMonth,
         selectedYear: yearNumber,
-valuecheck
       },
     });
   } catch (error) {

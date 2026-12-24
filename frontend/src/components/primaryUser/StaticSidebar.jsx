@@ -190,40 +190,25 @@ export const StaticSidebar = ({
       setTargetData(data)
       setselectedPeriod(data?.selectedPeriodName)
 
-      const uniqueCategories = [
-        ...new Map(
-          data.userWiseResults
-            .flatMap((userItem) => userItem.categories || [])
-            .map((category) => [
-              category.categoryId,
-              {
-                categoryId: category.categoryId,
-                categoryName: category.categoryName
-              }
-            ])
-        ).values()
-      ]
-      const updatedCategories = uniqueCategories
-        .map((cat) => {
-          const matchedCategories =
-            data.userWiseResults
-              ?.flatMap((userItem) => userItem.categories || [])
-              .filter((c) => c.categoryId === cat.categoryId) || []
-
-          const totalTarget = matchedCategories.reduce(
-            (sum, c) => sum + (c.target || 0),
-            0
-          )
-          const totalAchieved = matchedCategories.reduce(
-            (sum, c) => sum + (c.achieved || 0),
-            0
-          )
-          return {
-            ...cat,
-            achievedamount: totalAchieved,
-            targetamount: totalTarget
+      const categoriesById = new Map()
+      for (const userItem of data.userWiseResults) {
+        for (const category of userItem.categories || []) {
+          const existing = categoriesById.get(category.categoryId)
+          if (existing) {
+            existing.categoryName = category.categoryName
+            existing.targetamount += category.target || 0
+            existing.achievedamount += category.achieved || 0
+          } else {
+            categoriesById.set(category.categoryId, {
+              categoryId: category.categoryId,
+              categoryName: category.categoryName,
+              targetamount: 0 + (category.target || 0),
+              achievedamount: 0 + (category.achieved || 0)
+            })
           }
-        })
+        }
+      }
+      const updatedCategories = [...categoriesById.values()]
         .sort((a, b) => {
           const aPercent =
             a.targetamount > 0 ? a.achievedamount / a.targetamount : 0
