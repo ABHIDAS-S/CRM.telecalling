@@ -198,6 +198,7 @@ const LeadFollowUp = () => {
   const [showProductDetailsModal, setShowProductDetailsModal] = useState(false)
   const [editingCustomerProductIndex, setEditingCustomerProductIndex] = useState(null)
   const [pendingCustomerProducts, setPendingCustomerProducts] = useState(null)
+  const [customerProductErrors, setCustomerProductErrors] = useState([])
   const [addProductType, setAddProductType] = useState("Primaryproduct")
   const [addingPrimaryProduct, setAddingPrimaryProduct] = useState(false)
   const [primaryProductLicenseValidation, setPrimaryProductLicenseValidation] = useState({
@@ -254,19 +255,6 @@ const LeadFollowUp = () => {
   // tagging. Older records without this new field remain normal customers.
   const isPartnerCustomer = selectedData?.customerName?.isPartner === true
 console.log(selectedData)
-  const eligibleLicenses = Array.from(
-    new Set(
-      (selectedData?.customerName?.selected || [])
-        .filter((item) =>
-          String(item?.productorservicetype || "").toLowerCase() ===
-          "primaryproduct"
-        )
-        .map((item) => String(item?.licensenumber || "").trim())
-        .filter(Boolean)
-    )
-  )
-
-
   const [demoData, setDemodata] = useState({
     demoallocatedTo: "",
     demoallocatedDate: "",
@@ -311,6 +299,19 @@ console.log(selectedData)
     : Array.isArray(branchProduct)
       ? branchProduct
       : []
+  const getCustomerProductType = (item) => {
+    const productId = item?.product_id?._id || item?.product_id
+    const product = typeof item?.product_id === "object" && item.product_id?.productorservicetype
+      ? item.product_id
+      : branchProducts.find((entry) => String(entry?._id) === String(productId))
+    return String(product?.productorservicetype || "").trim().toLowerCase()
+  }
+  const eligibleLicenses = Array.from(new Set(
+    (pendingCustomerProducts ?? selectedData?.customerName?.selected ?? [])
+      .filter((item) => getCustomerProductType(item) === "primaryproduct")
+      .map((item) => String(item?.licensenumber || "").trim())
+      .filter(Boolean)
+  ))
   const primaryProductOptions = branchProducts.filter(
     (product) =>
       String(product?.productorservicetype || "").toLowerCase() ===
@@ -327,11 +328,11 @@ console.log(selectedData)
     : []
   const displayedCustomerProducts = pendingCustomerProducts ?? customerProductRows
   const customerPrimaryProducts = displayedCustomerProducts.filter(
-    (item) => String(item?.productorservicetype || "").toLowerCase() === "primaryproduct"
+    (item) => getCustomerProductType(item) === "primaryproduct"
   )
   const customerAdditionalServices = displayedCustomerProducts.filter(
     (item) => ["additionalservice", "enhancedservice"].includes(
-      String(item?.productorservicetype || "").toLowerCase()
+      getCustomerProductType(item)
     )
   )
   const softwareTrades = [
@@ -359,7 +360,7 @@ console.log(selectedData)
     const alreadyAddedForCustomer = productRowsForValidation.some(
       (item, index) =>
         index !== editingCustomerProductIndex &&
-        String(item?.licensenumber || "").trim() === licenseNumber
+        getCustomerProductType(item) === "primaryproduct" && String(item?.licensenumber || "").trim() === licenseNumber
     )
     if (alreadyAddedForCustomer) {
       setPrimaryProductLicenseValidation({
@@ -1833,6 +1834,9 @@ console.log(selectedData)
       document.removeEventListener("keydown", handleEscape)
     }
   }, [])
+  useEffect(() => {
+    if (!showfollowupModal) setIsdropdownOpen(false)
+  }, [showfollowupModal])
   // debounced search
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -2665,7 +2669,7 @@ console.log(selectedData)
     }
   }
   // MODIFIED: Fetch updated lead data after collection update
-  const fetchUpdatedLeadData = async (leadDocId) => {
+  const fetchUpdatedLeadData = async (leadDocId, { prefillLicense = false } = {}) => {
     setSelectedLeadDetailsLoading(true)
     try {
       const response = await api.get(`/lead/getSelectedLead?leadId=${encodeURIComponent(leadDocId)}`)
@@ -2673,6 +2677,21 @@ console.log(selectedData)
         const updatedLead = response.data?.data?.[0]
         if (updatedLead) {
           setselectedData(updatedLead)
+          if (prefillLicense) {
+            const eligible = new Set((updatedLead.customerName?.selected || [])
+              .filter((item) => String(item?.product_id?.productorservicetype || "").trim().toLowerCase() === "primaryproduct")
+              .map((item) => String(item?.licensenumber || "").trim())
+              .filter(Boolean))
+            const previousTag = [...(updatedLead.activityLog || [])].reverse()
+              .map((log) => String(log?.taggedLicenseNumber || "").trim())
+              .find((license) => eligible.has(license))
+            const leadLicenses = new Set((updatedLead.leadFor || [])
+              .filter((item) => ["additionalservice", "enhancedservice", "enhancedproduct"].includes(String(item?.productorservicetype || "").trim().toLowerCase()))
+              .flatMap((item) => [item?.licenseNumber, ...(item?.licenseNumbers || []).map((license) => license?.licenseNumber), ...(item?.taggeddata || []).map((tag) => tag?.licensenumber ?? tag?.licenseNumber)])
+              .map((license) => String(license || "").trim())
+              .filter((license) => eligible.has(license)))
+            setTaggedLicenseNumber(previousTag || (leadLicenses.size === 1 ? [...leadLicenses][0] : ""))
+          }
           return updatedLead
         }
       }
@@ -2931,7 +2950,7 @@ console.log(selectedData)
     // The paginated table intentionally excludes payment history. Fetch the
     // complete lead only for the follow-up modal, where payment data is used.
     setselectedData(null)
-    void fetchUpdatedLeadData(Item._id)
+    void fetchUpdatedLeadData(Item._id, { prefillLicense: true })
 
     // Reset payment session flag when opening new follow-up
     setPaymentUpdatedInSession(false)
@@ -3036,12 +3055,12 @@ console.log("hhh")
     const tag = item?.taggeddata?.[0] || {}
     if (item) {
       setPrimaryProductForm({
-        productId: String(item?.product_id || item?.productId || ""),
+        productId: String(item?.product_id?._id || item?.product_id || item?.productId || ""),
         shortName: item?.shortName || item?.productName || "",
         licenseNumber: item?.licensenumber || "",
         softwareTrade: item?.softwareTrade || "",
         applicationDate: item?.applicationDate ? String(item.applicationDate).slice(0, 10) : new Date().toISOString().split("T")[0],
-        productAmount: item?.productAmount || "",
+        productAmount: item?.productAmount ?? "",
         status: item?.isActive || "Running",
         taggedLicense: tag?.licensenumber || item?.taggedLicenses?.[0] || "",
         nextDue: tag?.nextDue ? String(tag.nextDue).slice(0, 10) : "",
@@ -3053,6 +3072,7 @@ console.log("hhh")
   }
 
   const openCustomerProducts = () => {
+    setCustomerProductErrors([])
     setPendingCustomerProducts([...(selectedData?.customerName?.selected || [])])
     setShowAddPrimaryProduct(true)
   }
@@ -3070,6 +3090,24 @@ console.log("hhh")
     const taggedLicense = String(primaryProductForm.taggedLicense || "").trim()
     const nextDue = String(primaryProductForm.nextDue || "").trim()
     const nextDueAmount = Number(primaryProductForm.nextDueAmount || 0)
+
+    const missing = []
+    if (!primaryProductForm.productId) missing.push("Product / Service")
+    if (addProductType === "Primaryproduct") {
+      if (!licenseNumber) missing.push("License Number")
+      if (!primaryProductForm.softwareTrade) missing.push("Software Trade")
+      if (!primaryProductForm.applicationDate) missing.push("Application Date")
+    } else {
+      if (!taggedLicense) missing.push("Tag License Number")
+      if (!nextDue) missing.push("Next Due Date")
+      if (!(nextDueAmount > 0)) missing.push("Next Due Amount")
+    }
+    if (primaryProductForm.productAmount === "" || Number(primaryProductForm.productAmount) < 0) missing.push("Amount")
+    if (!primaryProductForm.status) missing.push("Status")
+    if (missing.length) {
+      toast.error(`Complete: ${missing.join(", ")}`)
+      return
+    }
 
     if (!customer?._id || !selectedProduct) {
       toast.error("Select a product or service")
@@ -3187,6 +3225,7 @@ console.log("hhh")
         ...defaultServiceRows.filter((service) => !existingServiceIds.has(String(service.product_id)))
       ]
       setPendingCustomerProducts(nextRows)
+      setCustomerProductErrors([])
       if (isPrimaryProduct) setTaggedLicenseNumber(licenseNumber)
       setShowProductDetailsModal(false)
       setEditingCustomerProductIndex(null)
@@ -3203,6 +3242,29 @@ console.log("hhh")
       setShowAddPrimaryProduct(false)
       return
     }
+    const incomplete = pendingCustomerProducts.map((item) => {
+      const type = getCustomerProductType(item)
+      const missing = []
+      if (!["primaryproduct", "additionalservice", "enhancedservice"].includes(type)) return null
+      if (type === "primaryproduct") {
+        if (!item.licensenumber) missing.push("License Number")
+        if (!item.softwareTrade) missing.push("Software Trade")
+        if (!item.applicationDate) missing.push("Application Date")
+      } else {
+        const tag = item.taggeddata?.[0] || {}
+        if (!tag.licensenumber) missing.push("Tag License Number")
+        if (!tag.nextDue) missing.push("Next Due Date")
+        if (!(Number(tag.nextDueAmount ?? tag.productAmount) > 0)) missing.push("Next Due Amount")
+      }
+      if (item.productAmount == null || item.productAmount === "" || Number(item.productAmount) < 0) missing.push("Amount")
+      if (!item.isActive) missing.push("Status")
+      return missing.length ? { item, missing } : null
+    }).filter(Boolean)
+    if (incomplete.length) {
+      setCustomerProductErrors(incomplete)
+      return
+    }
+    setCustomerProductErrors([])
     try {
       setAddingPrimaryProduct(true)
       const customerData = Object.fromEntries(
@@ -4052,7 +4114,6 @@ console.log("hhh")
                       <div
                         className="relative"
                         ref={statusDropdownRef}
-                        onMouseLeave={() => setIsdropdownOpen(false)}
                       >
                         {(() => {
                           const statusOptions = [
@@ -4552,6 +4613,10 @@ console.log("hhh")
                 </button>
               </div>
               <div className="max-h-[72vh] overflow-y-auto p-3">
+                {customerProductErrors.length > 0 && <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                  <p className="font-semibold">Complete the missing details before submitting. Select a product to edit it.</p>
+                  {customerProductErrors.map(({ item, missing }, index) => <p key={index} className="mt-1">{item.shortName || item.productName || "Product"}: {missing.join(", ")}</p>)}
+                </div>}
                 <div className="grid gap-3 lg:grid-cols-2">
                   {[
                     { title: "Primary Products", action: "Add Product", type: "Primaryproduct", items: customerPrimaryProducts, tone: "bg-emerald-100 border-emerald-200" },
@@ -4638,7 +4703,7 @@ console.log("hhh")
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-600">Next Due Amount</label>
-                    <input type="number" min="0.01" value={primaryProductForm.nextDueAmount} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, nextDueAmount: event.target.value, productAmount: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Enter amount" />
+                    <input type="number" min="0.01" value={primaryProductForm.nextDueAmount} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, nextDueAmount: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Enter amount" />
                   </div>
                 </>}
                 {addProductType === "Primaryproduct" && <div>
@@ -4704,7 +4769,7 @@ console.log("hhh")
                 {addProductType === "Additionalservice" && <>
                   <div><label className="mb-1 block text-xs font-medium text-slate-600">Tag License Number</label><SearchableSelect value={primaryProductForm.taggedLicense} onChange={(value) => setPrimaryProductForm((previous) => ({ ...previous, taggedLicense: value }))} options={eligibleLicenses.map((license) => ({ value: license, label: license }))} placeholder="Select primary license" compact /></div>
                   <div><label className="mb-1 block text-xs font-medium text-slate-600">Next Due Date</label><input type="date" min={today} value={primaryProductForm.nextDue} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, nextDue: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" /></div>
-                  <div><label className="mb-1 block text-xs font-medium text-slate-600">Next Due Amount</label><input type="number" min="0.01" value={primaryProductForm.nextDueAmount} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, nextDueAmount: event.target.value, productAmount: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" /></div>
+                  <div><label className="mb-1 block text-xs font-medium text-slate-600">Next Due Amount</label><input type="number" min="0.01" value={primaryProductForm.nextDueAmount} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, nextDueAmount: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" /></div>
                 </>}
                 <div><label className="mb-1 block text-xs font-medium text-slate-600">Amount</label><input type="number" min="0" value={primaryProductForm.productAmount} onChange={(event) => setPrimaryProductForm((previous) => ({ ...previous, productAmount: event.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs" /></div>
                 <div><label className="mb-1 block text-xs font-medium text-slate-600">Status</label><SearchableSelect value={primaryProductForm.status} onChange={(value) => setPrimaryProductForm((previous) => ({ ...previous, status: value }))} options={[{ value: "Running", label: "Active" }, { value: "Deactive", label: "Inactive" }]} compact /></div>

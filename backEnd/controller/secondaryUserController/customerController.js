@@ -2642,7 +2642,8 @@ export const GetSummaryCustomerCallDetails = async (req, res) => {
 
 export const GetAllCustomer = async (req, res) => {
   try {
-    const { branchSelected } = req.query
+    const requestStarted = process.hrtime.bigint()
+    const { branchSelected, compact, search, limited, customerId } = req.query
 
 
 
@@ -2657,7 +2658,23 @@ export const GetAllCustomer = async (req, res) => {
     // Do the branch filter in MongoDB. Previously this endpoint loaded every
     // customer and every branch's product/license history before filtering it
     // in Node, making the lead form slower as the dataset grew.
-    const customers = await Customer.aggregate([
+    const queryStarted = process.hrtime.bigint()
+    const searchText = String(search || "").trim().slice(0, 100)
+    const searchPattern = searchText
+      ? new RegExp(searchText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")
+      : null
+    const searchConditions = searchPattern ? [
+      { customerName: searchPattern },
+      { mobile: searchPattern },
+      { "selected.productName": searchPattern },
+      { "selected.licenseNumbers.licenseNumber": searchPattern },
+      { "selected.taggeddata.licenseNumber": searchPattern }
+    ] : []
+    if (searchPattern && /^\d+$/.test(searchText) && Number.isSafeInteger(Number(searchText))) {
+      searchConditions.push({ "selected.licensenumber": Number(searchText) })
+      searchConditions.push({ "selected.taggeddata.licensenumber": Number(searchText) })
+    }
+    const customerPipeline = [
       {
         $match: {
           $or: [
@@ -2666,6 +2683,8 @@ export const GetAllCustomer = async (req, res) => {
           ]
         }
       },
+      ...(searchPattern ? [{ $match: { $or: searchConditions } }] : []),
+      ...(limited === "true" ? [{ $limit: 50 }] : []),
       {
         $project: {
           _id: 1,
@@ -2685,17 +2704,58 @@ export const GetAllCustomer = async (req, res) => {
           country: 1,
           state: 1,
           // The lead form only uses the current branch's history.
-          selected: {
-            $filter: {
-              input: { $ifNull: ["$selected", []] },
-              as: "selection",
-              cond: { $eq: ["$$selection.branch_id", objectIds] }
-            }
-          }
+          selected: compact === "true"
+            ? {
+                $map: {
+                  input: {
+                    $filter: {
+                      input: { $ifNull: ["$selected", []] },
+                      as: "selection",
+                      cond: { $eq: ["$$selection.branch_id", objectIds] }
+                    }
+                  },
+                  as: "selection",
+                  in: {
+                    _id: "$$selection._id",
+                    branch_id: "$$selection.branch_id",
+                    product_id: "$$selection.product_id",
+                    productName: "$$selection.productName",
+                    productorservicetype: "$$selection.productorservicetype",
+                    licensenumber: "$$selection.licensenumber",
+                    licenseNumbers: "$$selection.licenseNumbers",
+                    taggeddata: "$$selection.taggeddata"
+                  }
+                }
+              }
+            : {
+                $filter: {
+                  input: { $ifNull: ["$selected", []] },
+                  as: "selection",
+                  cond: { $eq: ["$$selection.branch_id", objectIds] }
+                }
+              }
         }
       }
+    ]
+    const selectedId = limited === "true" && mongoose.Types.ObjectId.isValid(customerId)
+      ? new mongoose.Types.ObjectId(customerId)
+      : null
+    const [matchingCustomers, selectedCustomers] = await Promise.all([
+      Customer.aggregate(customerPipeline),
+      selectedId
+        ? Customer.aggregate([
+            { $match: { _id: selectedId } },
+            customerPipeline[customerPipeline.length - 1]
+          ])
+        : Promise.resolve([])
     ])
+    const customers = [...selectedCustomers, ...matchingCustomers.filter(
+      (customer) => !selectedId || String(customer._id) !== String(selectedId)
+    )]
 
+    const queryMs = Number(process.hrtime.bigint() - queryStarted) / 1e6
+    const handlerMs = Number(process.hrtime.bigint() - requestStarted) / 1e6
+    res.set("Server-Timing", `customer-db;dur=${queryMs.toFixed(2)}, customer-handler;dur=${handlerMs.toFixed(2)}`)
     return res
       .status(200)
       .json({ message: "customers found", data: customers })

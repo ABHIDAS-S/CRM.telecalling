@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useMemo } from "react"
 import { useLocation } from "react-router-dom"
 import React from "react"
 import { toast } from "react-toastify"
@@ -32,6 +32,7 @@ import {
   ClipboardCheck,
   ChevronDown,
   ChevronRight,
+  Search,
   X
 } from "lucide-react"
 import AdminHeader from "../../../header/AdminHeader"
@@ -86,10 +87,20 @@ const ReallocationTable = () => {
   const [submitLoading, setsubmitLoading] = useState(false)
   const [allocationOptions, setAllocationOptions] = useState([])
   const [rndAllocationOptions, setRndAllocationOptions] = useState([])
+  const [projectManagerOptions, setProjectManagerOptions] = useState([])
   const [selectedAllocates, setSelectedAllocates] = useState({})
   const [loggedUser, setLoggedUser] = useState(null)
   const [selectedItem, setSelectedItem] = useState(null)
   const [tableData, setTableData] = useState([])
+  const [leadSearch, setLeadSearch] = useState("")
+  const visibleLeads = useMemo(() => {
+    const search = leadSearch.trim().toLowerCase()
+    if (!search) return tableData
+    return tableData.filter((lead) =>
+      [lead?.customerName?.customerName, lead?.mobile, lead?.customerName?.mobile]
+        .some((value) => String(value || "").toLowerCase().includes(search))
+    )
+  }, [tableData, leadSearch])
   const [lostLead, setLostLead] = useState(null)
   const [lostRemarks, setLostRemarks] = useState("")
   const [lostError, setLostError] = useState("")
@@ -224,6 +235,7 @@ const ReallocationTable = () => {
       // Combine allusers and allAdmins
 
       const filter = allusers.filter((staff) => staff.isVerified === true)
+      setProjectManagerOptions(filter.map((staff) => ({ value: staff._id, label: staff.name })))
       const combinedUsers = [...filter, ...allAdmins]
       setAllocationOptions(
         combinedUsers.map((item) => ({
@@ -358,20 +370,7 @@ const ReallocationTable = () => {
       const selectedTask = tasks?.find((task) => task._id === selectedTaskId)
 
       if (
-        !isCodingAndQc &&
-        !Object.prototype.hasOwnProperty.call(selectedAllocates, selectedItem._id)
-      ) {
-        setValidateError((prev) => ({
-          ...prev,
-          [selectedItem._id]: "Allocate to Someone"
-        }))
-        return
-      }
-      if (
-        !Object.prototype.hasOwnProperty.call(
-          selectedAllocationType,
-          selectedItem._id
-        )
+        !selectedTaskId
       ) {
         setValidatetypeError((prev) => ({
           ...prev,
@@ -386,38 +385,9 @@ const ReallocationTable = () => {
       console.log(formData)
       setsubmitLoading(true)
 
-      if (isCodingAndQc) {
-        if (
-          !formData.allocatedTo ||
-          !formData.allocationDate ||
-          !formData.allocationTime ||
-          !formData.taskTitle?.trim() ||
-          !formData.allocationDescription?.trim()
-        ) {
-          setsubmitError({
-            submissionerror:
-              "Assigned developer, allocation date/time, task title, and task description are required"
-          })
-          setsubmitLoading(false)
-          return
-        }
-
-        const response = await api.post("/lead/rnd-allocation", {
-          leadDocId: selectedItem._id,
-          allocatedTo: formData.allocatedTo,
-          allocationDate: formData.allocationDate,
-          allocationTime: formData.allocationTime,
-          expectedCompletionDate: formData.expectedCompletionDate || undefined,
-          taskTitle: formData.taskTitle,
-          allocationDescription: formData.allocationDescription
-        })
-
-        toast.success(response.data.message)
+      if (!formData.projectManager || (!isCodingAndQc && !formData.allocatedTo) || !formData.deliveryDate || !formData.taskTitle?.trim() || !formData.allocationDescription?.trim()) {
+        setsubmitError({ submissionerror: isCodingAndQc ? "Project manager, delivery date, task title, and task description are required" : "Project manager, assigned staff, delivery date, task title, and task description are required" })
         setsubmitLoading(false)
-        setShowmodal(false)
-        setFormData({ allocationDate: "", allocationDescription: "" })
-        refreshHook()
-        setTableData([])
         return
       }
 
@@ -425,7 +395,7 @@ const ReallocationTable = () => {
         `/lead/leadReallocation?allocationTypeId=${encodeURIComponent(
           selected
         )}&allocatedBy=${loggedUser._id}&allocationName=${encodeURIComponent(selectedTask?.taskName || selectedType || "")}`,
-        { selectedItem, formData }
+        { selectedItem: { ...selectedItem, allocatedTo: isCodingAndQc ? null : formData.allocatedTo }, formData }
       )
       toast.success(response.data.message)
       setsubmitLoading(false)
@@ -537,19 +507,7 @@ const ReallocationTable = () => {
     }
   }
   const openAllocationModal = (item) => {
-    const isCodingAndQc =
-      selectedAllocationType[item._id] === CODING_AND_QC_TASK_ID
-    if (
-      !isCodingAndQc &&
-      !Object.prototype.hasOwnProperty.call(selectedAllocates, item._id)
-    ) {
-      setValidateError((prev) => ({
-        ...prev,
-        [item._id]: "Allocate to Someone"
-      }))
-      return
-    }
-    if (!Object.prototype.hasOwnProperty.call(selectedAllocationType, item._id)) {
+    if (!selectedAllocationType[item._id]) {
       setValidatetypeError((prev) => ({
         ...prev,
         [item._id]: "Please select a type"
@@ -561,10 +519,21 @@ const ReallocationTable = () => {
     setShowmodal(true)
     setSelectedItem(item)
     setsubmitError({ submissionerror: "" })
+    const deliveryLog = [...(item.activityLog || [])].reverse().find((log) =>
+      log?.deliveryDate ||
+      (String(log?.taskId || "") === CODING_AND_QC_TASK_ID && !log?.taskallocatedTo && log?.expectedCompletionDate)
+    )
+    const savedDeliveryDate = deliveryLog?.deliveryDate || deliveryLog?.expectedCompletionDate
+    const parsedDeliveryDate = savedDeliveryDate ? new Date(savedDeliveryDate) : null
+    const deliveryDate = parsedDeliveryDate && !Number.isNaN(parsedDeliveryDate.getTime())
+      ? `${parsedDeliveryDate.getFullYear()}-${String(parsedDeliveryDate.getMonth() + 1).padStart(2, "0")}-${String(parsedDeliveryDate.getDate()).padStart(2, "0")}`
+      : ""
     setFormData({
       allocationDate: new Date().toISOString().slice(0, 10),
       allocationTime: new Date().toTimeString().slice(0, 5),
-      allocatedTo: "",
+      deliveryDate,
+      allocatedTo: selectedAllocationType[item._id] === CODING_AND_QC_TASK_ID && !rndAllocationOptions.some((option) => String(option.value) === String(selectedAllocates[item._id]?.value)) ? "" : selectedAllocates[item._id]?.value || "",
+      projectManager: item.projectManager?._id || item.projectManager || "",
       priority: "Medium",
       expectedCompletionDate: "",
       taskTitle: "",
@@ -786,7 +755,11 @@ const ReallocationTable = () => {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                <div className="relative w-52 max-w-full">
+                  <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input type="search" value={leadSearch} onChange={(event) => setLeadSearch(event.target.value)} placeholder="Search customer or mobile" aria-label="Search customer name or mobile" className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-xs text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" />
+                </div>
                 <div className="w-36">
                   <Select
                     value={[
@@ -823,7 +796,7 @@ const ReallocationTable = () => {
                   />
                 </div>
                 <span className="hidden rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 sm:inline-flex">
-                  {tableData.length} lead{tableData.length === 1 ? "" : "s"}
+                  {visibleLeads.length} lead{visibleLeads.length === 1 ? "" : "s"}
                 </span>
                 <button
                   onClick={() =>
@@ -840,47 +813,50 @@ const ReallocationTable = () => {
 
             {/* Responsive Table Container */}
             <div className="mx-3 mb-3 overflow-auto rounded-2xl border border-slate-200 bg-white text-center shadow-sm md:mx-5">
-              {tableData?.length > 0 ? (
-              <table className="w-full min-w-[1320px] text-sm">
-                <thead className="sticky top-0 z-30 whitespace-nowrap bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-600 text-white shadow-sm">
+              {visibleLeads.length > 0 ? (
+              <table className="w-full min-w-[1200px] table-fixed text-sm [&_td]:px-2 [&_td]:py-2.5">
+                <colgroup>
+                  <col className="w-[4%]" /><col className="w-[13%]" /><col className="w-[10%]" /><col className="w-[12%]" /><col className="w-[9%]" /><col className="w-[13%]" /><col className="w-[8%]" /><col className="w-[13%]" /><col className="w-[10%]" /><col className="w-[8%]" />
+                </colgroup>
+                <thead className="sticky top-0 z-30 bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-600 text-white shadow-sm [&_th]:whitespace-normal [&_th]:break-words [&_th]:leading-tight">
                   <tr>
-                    <th className="w-14 px-3 py-3 text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                    <th className="px-1 py-2 text-[10px] font-bold uppercase tracking-wider text-blue-100">
                       S.No.
                     </th>
-                    <th className="min-w-52 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                    <th className="px-1.5 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
                       Name
                     </th>
-                    <th className="min-w-32 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                    <th className="px-1.5 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
                       Contact
                     </th>
-                    <th className="min-w-56 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                    <th className="px-1.5 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
                       Email
                     </th>
-                    <th className="min-w-28 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                    <th className="px-1.5 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
                       Lead ID
                     </th>
                     {/* <th className="border  border-l-0 border-t-0 border-gray-400 px-4  min-w-[100px]">
                       Description
                     </th> */}
-                    <th className="min-w-44 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                    <th className="px-1.5 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
                       Assigned to
                     </th>
-                    <th className="min-w-24 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                    <th className="px-1.5 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
                       Follow-ups
                     </th>
-                    <th className="min-w-40 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                    <th className="px-1.5 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
                       Allocation Type
                     </th>
-                    <th className="min-w-40 px-3 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                    <th className="px-1.5 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-blue-100">
                       Action
                     </th>
-                    <th className="min-w-28 px-3 py-3 text-right text-[10px] font-bold uppercase tracking-wider text-blue-100">
+                    <th className="px-1.5 py-2 text-right text-[10px] font-bold uppercase tracking-wider text-blue-100">
                       Net Amount
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {tableData.map((item, index) => (
+                  {visibleLeads.map((item, index) => (
                       <React.Fragment key={item._id}>
                         <tr className="group border-b border-slate-100 bg-white transition-colors hover:bg-blue-50/40">
                           <td className="px-3 py-3 text-xs font-semibold text-slate-400">
@@ -889,7 +865,7 @@ const ReallocationTable = () => {
                             </span>
                           </td>
                           <td className="px-3 py-3 text-left">
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex min-w-0 items-center gap-1.5">
                               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 text-xs font-bold text-blue-700">
                                 {(item?.customerName?.customerName || "-").charAt(0).toUpperCase()}
                               </div>
@@ -910,19 +886,19 @@ const ReallocationTable = () => {
                             </div>
                           </td>
                           <td className="px-3 py-3 text-left">
-                            <span className="inline-flex max-w-52 items-center gap-1.5 text-xs text-slate-600">
+                            <span className="inline-flex max-w-full items-center gap-1.5 text-xs text-slate-600">
                               <Mail size={13} className="shrink-0 text-slate-400" />
                               <span className="truncate" title={item?.email || ""}>{item?.email || "-"}</span>
                             </span>
                           </td>
                           <td className="px-3 py-3 text-left">
                             <p className="w-fit rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">{item?.leadId || "-"}</p>
-                            <p className="mt-1 inline-flex items-center gap-1 text-[10px] text-slate-500">
-                              <Calendar size={11} />
-                              {item?.leadDate ? new Date(item.leadDate).toLocaleDateString() : "-"}
-                            </p>
+                            <div className="mt-1 text-[10px] leading-tight text-slate-500">
+                              <span className="block">Lead date</span>
+                              <span className="flex items-center gap-1 whitespace-nowrap"><Calendar size={11} className="shrink-0" />{item?.leadDate ? new Date(item.leadDate).toLocaleDateString("en-GB") : "-"}</span>
+                            </div>
                           </td>
-                          <td className="px-3 py-2">
+                          <td className="px-3 py-2" title={selectedAllocates[item._id]?.label || "Select staff"}>
                             <Select
                               options={allocationOptions}
                               value={selectedAllocates[item._id] || null}
@@ -937,8 +913,8 @@ const ReallocationTable = () => {
                               onMenuOpen={() => setOpenSelectId(`staff-${item._id}`)}
                               onMenuClose={() => setOpenSelectId(null)}
                               onMenuMouseLeave={() => setOpenSelectId(null)}
-                              className="w-40 text-xs"
-                              styles={{ control: (base, state) => ({ ...base, minHeight: "34px", borderColor: validateError[item._id] ? "#f87171" : state.isFocused ? "#2563eb" : "#cbd5e1", borderRadius: "8px", boxShadow: state.isFocused ? "0 0 0 2px rgba(37, 99, 235, 0.12)" : "none", cursor: "pointer" }), valueContainer: (base) => ({ ...base, padding: "0 8px" }), indicatorsContainer: (base) => ({ ...base, height: "34px" }), menu: (base) => ({ ...base, overflow: "hidden", borderRadius: "10px", border: "1px solid #dbeafe", boxShadow: "0 12px 28px rgba(15, 23, 42, 0.16)" }), menuList: (base) => ({ ...base, padding: "4px" }), option: (base, state) => ({ ...base, borderRadius: "6px", cursor: "pointer", fontSize: "12px", backgroundColor: state.isSelected ? "#2563eb" : state.isFocused ? "#eff6ff" : "white", color: state.isSelected ? "white" : "#334155" }), menuPortal: (base) => ({ ...base, zIndex: 120 }) }}
+                              className="w-full min-w-0 text-xs"
+                              styles={{ control: (base, state) => ({ ...base, minHeight: "34px", borderColor: validateError[item._id] ? "#f87171" : state.isFocused ? "#2563eb" : "#cbd5e1", borderRadius: "8px", boxShadow: state.isFocused ? "0 0 0 2px rgba(37, 99, 235, 0.12)" : "none", cursor: "pointer" }), valueContainer: (base) => ({ ...base, minWidth: 0, padding: "0 4px", flexWrap: "nowrap" }), singleValue: (base) => ({ ...base, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }), placeholder: (base) => ({ ...base, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }), dropdownIndicator: (base) => ({ ...base, padding: "4px" }), indicatorsContainer: (base) => ({ ...base, height: "34px" }), menu: (base) => ({ ...base, overflow: "hidden", borderRadius: "10px", border: "1px solid #dbeafe", boxShadow: "0 12px 28px rgba(15, 23, 42, 0.16)" }), menuList: (base) => ({ ...base, padding: "4px" }), option: (base, state) => ({ ...base, borderRadius: "6px", cursor: "pointer", fontSize: "12px", backgroundColor: state.isSelected ? "#2563eb" : state.isFocused ? "#eff6ff" : "white", color: state.isSelected ? "white" : "#334155" }), menuPortal: (base) => ({ ...base, zIndex: 120 }) }}
                               menuPlacement="auto"
                               menuPortalTarget={document.body}
                               menuShouldScrollIntoView={false}
@@ -949,7 +925,7 @@ const ReallocationTable = () => {
                             <p className="font-semibold text-slate-700">{item?.activityLog?.length || 0}</p>
                             <p className="max-w-24 truncate text-[10px] text-slate-500" title={item?.lasttask?.taskName || ""}>{item?.lasttask?.taskName || "-"}</p>
                           </td>
-                          <td className="px-3 py-2">
+                          <td className="px-3 py-2" title={tasks?.find((task) => task._id === selectedAllocationType[item._id])?.taskName || "Select allocation type"}>
                             <Select
                               options={(tasks || []).map((task) => ({
                                 value: task._id,
@@ -973,8 +949,8 @@ const ReallocationTable = () => {
                               onMenuOpen={() => setOpenSelectId(`type-${item._id}`)}
                               onMenuClose={() => setOpenSelectId(null)}
                               onMenuMouseLeave={() => setOpenSelectId(null)}
-                              className="min-w-40 text-xs"
-                              styles={{ control: (base, state) => ({ ...base, minHeight: "34px", borderColor: validatetypeError[item._id] ? "#f87171" : state.isFocused ? "#2563eb" : "#cbd5e1", borderRadius: "8px", boxShadow: state.isFocused ? "0 0 0 2px rgba(37, 99, 235, 0.12)" : "none", cursor: "pointer" }), valueContainer: (base) => ({ ...base, padding: "0 8px" }), indicatorsContainer: (base) => ({ ...base, height: "34px" }), menu: (base) => ({ ...base, overflow: "hidden", borderRadius: "10px", border: "1px solid #dbeafe", boxShadow: "0 12px 28px rgba(15, 23, 42, 0.16)" }), menuList: (base) => ({ ...base, padding: "4px" }), option: (base, state) => ({ ...base, borderRadius: "6px", cursor: "pointer", fontSize: "12px", backgroundColor: state.isSelected ? "#2563eb" : state.isFocused ? "#eff6ff" : "white", color: state.isSelected ? "white" : "#334155" }), menuPortal: (base) => ({ ...base, zIndex: 120 }) }}
+                              className="w-full min-w-0 text-xs"
+                              styles={{ control: (base, state) => ({ ...base, minHeight: "34px", borderColor: validatetypeError[item._id] ? "#f87171" : state.isFocused ? "#2563eb" : "#cbd5e1", borderRadius: "8px", boxShadow: state.isFocused ? "0 0 0 2px rgba(37, 99, 235, 0.12)" : "none", cursor: "pointer" }), valueContainer: (base) => ({ ...base, minWidth: 0, padding: "0 4px", flexWrap: "nowrap" }), singleValue: (base) => ({ ...base, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }), placeholder: (base) => ({ ...base, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }), dropdownIndicator: (base) => ({ ...base, padding: "4px" }), indicatorsContainer: (base) => ({ ...base, height: "34px" }), menu: (base) => ({ ...base, overflow: "hidden", borderRadius: "10px", border: "1px solid #dbeafe", boxShadow: "0 12px 28px rgba(15, 23, 42, 0.16)" }), menuList: (base) => ({ ...base, padding: "4px" }), option: (base, state) => ({ ...base, borderRadius: "6px", cursor: "pointer", fontSize: "12px", backgroundColor: state.isSelected ? "#2563eb" : state.isFocused ? "#eff6ff" : "white", color: state.isSelected ? "white" : "#334155" }), menuPortal: (base) => ({ ...base, zIndex: 120 }) }}
                               menuPlacement="auto"
                               menuPortalTarget={document.body}
                               menuShouldScrollIntoView={false}
@@ -1448,69 +1424,39 @@ const ReallocationTable = () => {
               ) : (
                 <NoDataAvailable
                   title={`No ${status} reallocation leads`}
-                  message="There are no leads matching this task category and status."
+                  message={leadSearch.trim() ? "No customers match your search." : "There are no leads matching this task category and status."}
                 />
               )}
               {showModal && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-sm sm:p-6">
-                  <div className={`relative flex w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/20 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.35)] ${isCodingAndQcModal ? "max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)]" : ""}`}>
+                  <div className="relative flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/20 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.35)] sm:max-h-[calc(100dvh-3rem)]">
                     {submitLoading && <BarLoader cssOverride={{ width: "100%", height: "4px" }} color="#2563eb" />}
                     <button type="button" onClick={() => { setShowmodal(false); setsubmitError({ submissionerror: "" }) }} className="absolute right-4 top-4 z-20 grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white/95 text-slate-500 shadow-sm transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600" aria-label="Close task allocation dialog" title="Close"><X size={19} /></button>
 
-                    <div className={isCodingAndQcModal ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : "flex-1 overflow-visible"}>
-                    {isCodingAndQcModal ? (
-                      <div className="space-y-5 p-5">
-                        <div className="grid gap-3 rounded-xl bg-slate-50 p-4 text-xs text-slate-600 sm:grid-cols-3">
-                          <span><strong className="block text-slate-800">{selectedItem?.customerName?.customerName || "-"}</strong>Customer</span>
+                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                      <div className="space-y-2.5 p-4">
+                        <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 py-3 pl-3 pr-12 text-xs text-slate-600 sm:grid-cols-4">
+                          <span className="min-w-0"><strong className="block truncate uppercase text-slate-800" title={selectedItem?.customerName?.customerName || "-"}>{selectedItem?.customerName?.customerName || "-"}</strong>Customer</span>
                           <span><strong className="block text-slate-800">{selectedLeadId || "-"}</strong>Lead ID</span>
-                          <span><strong className="block text-slate-800">R&amp;D</strong>Department</span>
-                          <span><strong className="block text-slate-800">{formData.allocationDate || "-"}</strong>Allocation date</span>
-                          <span><strong className="block text-slate-800">{formData.allocationTime || "-"}</strong>Allocation time</span>
-                          <span><strong className="block text-slate-800">Pending</strong>Initial status</span>
+                          <span className="min-w-0"><strong className="block truncate text-slate-800" title={tasks?.find((task) => task._id === selectedAllocationType[selectedItem?._id])?.taskName || "-"}>{tasks?.find((task) => task._id === selectedAllocationType[selectedItem?._id])?.taskName || "-"}</strong>Task</span>
+                          <span><strong className="block text-slate-800">{isCodingAndQcModal ? "New" : "Pending"}</strong>Initial status</span>
                         </div>
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          <label className="!text-left block text-xs font-semibold text-slate-700">Assigned by<input readOnly value={loggedUser?.name || "-"} className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-normal text-slate-600" /></label>
-                          <label className="!text-left block text-xs font-semibold text-slate-700">Assigned developer<StyledSelect value={formData.allocatedTo || ""} onChange={(value) => setFormData((prev) => ({ ...prev, allocatedTo: value }))} placeholder="Select R&amp;D staff" options={rndAllocationOptions} /></label>
-                          <label className="!text-left block text-xs font-semibold text-slate-700">Allocation date<input required type="date" value={formData.allocationDate || ""} onChange={(e) => setFormData((prev) => ({ ...prev, allocationDate: e.target.value }))} className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal" /></label>
-                          <label className="!text-left block text-xs font-semibold text-slate-700">Allocation time<input required type="time" value={formData.allocationTime || ""} onChange={(e) => setFormData((prev) => ({ ...prev, allocationTime: e.target.value }))} className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal" /></label>
+                        <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
+                          <label className="!text-left block text-xs font-semibold text-slate-700">Project Manager<StyledSelect value={formData.projectManager || ""} onChange={(value) => setFormData((prev) => ({ ...prev, projectManager: value }))} placeholder="Select project manager" options={selectedItem?.projectManager?._id && !projectManagerOptions.some((option) => String(option.value) === String(selectedItem.projectManager._id)) ? [...projectManagerOptions, { value: selectedItem.projectManager._id, label: selectedItem.projectManager.name || "Current project manager" }] : projectManagerOptions} /></label>
+                          {!isCodingAndQcModal && <><label className="!text-left block text-xs font-semibold text-slate-700">Assigned by<input readOnly value={loggedUser?.name || "-"} className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-normal text-slate-600" /></label>
+                          <label className="!text-left block text-xs font-semibold text-slate-700">Assigned to<StyledSelect value={formData.allocatedTo || ""} onChange={(value) => setFormData((prev) => ({ ...prev, allocatedTo: value }))} placeholder="Select staff" options={allocationOptions} /></label></>}
                           <label className="!text-left block text-xs font-semibold text-slate-700">Priority<StyledSelect value={formData.priority || "Medium"} onChange={(value) => setFormData((prev) => ({ ...prev, priority: value }))} options={[{ value: "Medium", label: "Medium" }, { value: "High", label: "High" }, { value: "Low", label: "Low" }]} /></label>
-                          <label className="!text-left block text-xs font-semibold text-slate-700">Expected completion date<input type="date" min={formData.allocationDate || undefined} value={formData.expectedCompletionDate || ""} onChange={(e) => setFormData((prev) => ({ ...prev, expectedCompletionDate: e.target.value }))} className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal" /></label>
+                          <label className="!text-left block text-xs font-semibold text-slate-700">Delivery date<input type="date" required value={formData.deliveryDate || ""} onChange={(event) => setFormData((prev) => ({ ...prev, deliveryDate: event.target.value }))} className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal" /></label>
                         </div>
                         <label className="!text-left block text-xs font-semibold text-slate-700">Task title<input required value={formData.taskTitle || ""} onChange={(e) => setFormData((prev) => ({ ...prev, taskTitle: e.target.value }))} placeholder="Enter a clear task title" className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal" /></label>
-                        <label className="!text-left block text-xs font-semibold text-slate-700">Task description<textarea required rows="5" value={formData.allocationDescription || ""} onChange={(e) => setFormData((prev) => ({ ...prev, allocationDescription: e.target.value }))} placeholder="Describe the work to be completed..." className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal" /></label>
+                        <label className="!text-left block text-xs font-semibold text-slate-700">Task description<textarea required rows="3" value={formData.allocationDescription || ""} onChange={(e) => setFormData((prev) => ({ ...prev, allocationDescription: e.target.value }))} placeholder="Describe the work to be completed..." className="mt-1.5 w-full resize-y rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal" /></label>
                       </div>
-                    ) : (
-                      <div className="bg-slate-50/70 p-4 sm:p-5">
-                        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4">
-                          <div className="mb-3 flex items-center gap-2 pr-10">
-                            <div className="grid h-8 w-8 place-items-center rounded-lg bg-blue-50 text-blue-600"><ClipboardCheck size={16} /></div>
-                            <div>
-                              <h2 className="text-sm font-bold text-slate-800">Allocation details</h2>
-                              <p className="text-[11px] text-slate-500">Set a date and concise work instructions.</p>
-                            </div>
-                          </div>
-                          <div className="space-y-3">
-                            <label className="!text-left flex flex-col gap-2 rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 to-blue-50/70 p-3 transition focus-within:border-blue-400 sm:flex-row sm:items-center sm:justify-between">
-                              <span className="flex items-center gap-2">
-                                <span className="grid h-8 w-8 place-items-center rounded-lg bg-blue-600 text-white"><Calendar size={15} /></span>
-                                <span><span className="block text-xs font-bold text-slate-700">Expected completion</span><span className="block text-[10px] text-slate-500">Promised delivery date</span></span>
-                              </span>
-                              <input value={formData.allocationDate || ""} type="date" onChange={(e) => setFormData((prev) => ({ ...prev, allocationDate: e.target.value }))} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 sm:w-48" />
-                            </label>
-                            <label className="!text-left block">
-                              <span className="flex items-center gap-1.5 text-xs font-bold text-slate-700"><MessageSquareText size={14} className="text-blue-600" /> Task description</span>
-                              <textarea value={formData.allocationDescription || ""} onChange={(e) => setFormData((prev) => ({ ...prev, allocationDescription: e.target.value }))} placeholder="Describe the work to be completed..." className="mt-2 min-h-24 w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-100" />
-                            </label>
-                          </div>
-                        </div>
-                      </div>
-                    )}
                     </div>
 
                     {submiterror.submissionerror && <p className="px-4 pb-2 text-sm text-rose-600 sm:px-6">{submiterror.submissionerror}</p>}
-                    <div className="sticky bottom-0 z-10 flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 bg-white/95 px-4 py-3 backdrop-blur sm:flex-row sm:justify-end sm:gap-3 sm:px-6 sm:py-4">
+                    <div className="sticky bottom-0 z-10 flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 bg-white/95 px-4 py-2.5 backdrop-blur sm:flex-row sm:justify-end sm:gap-3 sm:px-5">
                       <button type="button" onClick={() => { setShowmodal(false); setsubmitError({ submissionerror: "" }) }} className="h-11 rounded-xl px-5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100">Cancel</button>
-                      <button type="button" disabled={submitLoading} onClick={handleSubmit} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:from-blue-700 hover:to-indigo-700 disabled:cursor-not-allowed disabled:opacity-60">{submitLoading && <FaSpinner className="h-4 w-4 animate-spin" />}{isCodingAndQcModal ? "Allocate task" : "Submit allocation"}</button>
+                      <button type="button" disabled={submitLoading} onClick={handleSubmit} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:from-blue-700 hover:to-indigo-700 disabled:cursor-not-allowed disabled:opacity-60">{submitLoading && <FaSpinner className="h-4 w-4 animate-spin" />}Allocate task</button>
                     </div>
                   </div>
                 </div>

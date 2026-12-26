@@ -10583,6 +10583,7 @@ export const GetallReallocatedLead = async (req, res) => {
         partner: 1,
         leadBy: 1,
         leadByModel: 1,
+        projectManager: 1,
         activityLog: 1,
         leadId: 1,
         leadDate: 1,
@@ -10606,6 +10607,7 @@ export const GetallReallocatedLead = async (req, res) => {
       })
       .populate({ path: "customerName", select: "customerName mobile email" })
       .populate({ path: "partner", select: "name" })
+      .populate({ path: "projectManager", select: "name" })
       .lean()
 
     if (!reallocatedLeads.length) {
@@ -11125,12 +11127,13 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
         return res.status(400).json({ message: "Tagged license number is required" });
       }
 
-      const isEligibleLicense = (customer?.selected || []).some(
-        (item) =>
-          String(item?.productorservicetype || "").toLowerCase() ===
-            "primaryproduct" &&
-          String(item?.licensenumber || "") === taggedLicenseNumber
-      );
+      const matchingProductIds = (customer?.selected || [])
+        .filter((item) => String(item?.licensenumber || "").trim() === taggedLicenseNumber && isValidObjectId(item?.product_id))
+        .map((item) => item.product_id);
+      const isEligibleLicense = matchingProductIds.length > 0 && await Product.exists({
+        _id: { $in: matchingProductIds },
+        productorservicetype: /^primaryproduct$/i
+      });
       if (!isEligibleLicense) {
         return res.status(400).json({
           message: "Tagged license number is not eligible for this customer"
@@ -11293,6 +11296,7 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
         taskallocatedByModel: followedByModel,
         allocationDate: new Date(),
         allocationTime: new Date().toTimeString().slice(0, 5),
+        deliveryDate: expectedCompletionDate,
         expectedCompletionDate,
         taskTitle: String(rndAllocation.subject).trim(),
         allocationDescription: String(formData.Remarks || rndAllocation.subject).trim(),
@@ -11799,14 +11803,22 @@ export const updateReallocation = async (req, res) => {
     const effectiveAllocationName = effectiveAllocationTask.taskName;
     const isCodingAndQcReallocation =
       String(effectiveAllocationTypeId) === codingAndQcTaskId;
+    if (formData?.deliveryDate && Number.isNaN(new Date(formData.deliveryDate).getTime())) {
+      return res.status(400).json({ message: "Invalid delivery date" });
+    }
+    if (formData?.projectManager) {
+      if (!isValidObjectId(formData.projectManager) || !(await Staff.exists({ _id: formData.projectManager }))) {
+        return res.status(400).json({ message: "Project manager must be a staff user" });
+      }
+    }
     let allocatedToModel;
     let allocatedByModel;
-    const isStaffallocatedtomodel = await Staff.findOne({
-      _id: selectedItem.allocatedTo,
-    }).populate({ path: "department", select: "department" });
+    const isStaffallocatedtomodel = !isCodingAndQcReallocation && selectedItem.allocatedTo
+      ? await Staff.findOne({ _id: selectedItem.allocatedTo }).populate({ path: "department", select: "department" })
+      : null;
     if (isStaffallocatedtomodel) {
       allocatedToModel = "Staff";
-    } else {
+    } else if (!isCodingAndQcReallocation && selectedItem.allocatedTo) {
       const isAdminallocatedtomodel = await Admin.findOne({
         _id: selectedItem.allocatedTo,
       });
@@ -11827,7 +11839,7 @@ export const updateReallocation = async (req, res) => {
         allocatedByModel = "Admin";
       }
     }
-    if (!allocatedToModel || !allocatedByModel) {
+    if ((!isCodingAndQcReallocation && !allocatedToModel) || !allocatedByModel) {
       return res
         .status(400)
         .json({ message: "Invalid allocated/allocatedby reference" });
@@ -11842,18 +11854,6 @@ export const updateReallocation = async (req, res) => {
     ) {
       return res.status(400).json({
         message: "Coding & QC allocation date, time, title, and description are required"
-      });
-    }
-
-    if (
-      isCodingAndQcReallocation &&
-      (allocatedToModel !== "Staff" ||
-        isStaffallocatedtomodel?.department?.department
-          ?.trim()
-          .toLowerCase() !== "research and development")
-    ) {
-      return res.status(400).json({
-        message: "Assigned developer must belong to Research and Development"
       });
     }
 
@@ -11874,14 +11874,16 @@ export const updateReallocation = async (req, res) => {
         submissiondoneByModel: allocatedByModel,
         taskallocatedBy: allocatedBy,
         taskallocatedByModel: allocatedByModel,
-        taskallocatedTo: selectedItem.allocatedTo,
-        taskallocatedToModel: allocatedToModel,
+        taskallocatedTo: null,
+        taskallocatedToModel: null,
         allocationDate: new Date(formData.allocationDate),
         allocationTime: String(formData.allocationTime).trim(),
+        deliveryDate: formData.deliveryDate ? new Date(formData.deliveryDate) : null,
         expectedCompletionDate: formData.expectedCompletionDate
           ? new Date(formData.expectedCompletionDate)
           : null,
         taskTitle: String(formData.taskTitle).trim(),
+        priority: ["High", "Medium", "Low"].includes(formData.priority) ? formData.priority : "Medium",
         allocationDescription: String(formData.allocationDescription).trim(),
         taskBy: matchedTask._id,
         taskTo: matchedTask.taskName,
@@ -11906,6 +11908,10 @@ export const updateReallocation = async (req, res) => {
         taskallocatedTo: selectedItem.allocatedTo,
         taskallocatedToModel: allocatedToModel,
         allocationDate: formData?.allocationDate,
+        deliveryDate: formData?.deliveryDate ? new Date(formData.deliveryDate) : null,
+        taskTitle: String(formData?.taskTitle || "").trim(),
+        priority: ["High", "Medium", "Low"].includes(formData?.priority) ? formData.priority : "Medium",
+        allocationDescription: String(formData?.allocationDescription || "").trim(),
         remarks: formData.allocationDescription,
         taskBy: matchedTask?._id,
         taskTo: effectiveAllocationName.toLowerCase(),
@@ -11931,11 +11937,12 @@ export const updateReallocation = async (req, res) => {
           allocationType: effectiveAllocationTypeId, // Set outside the activityLog array
           reallocatedTo: false,
           dueDate: formData.allocationDate,
+          ...(formData.projectManager ? { projectManager: formData.projectManager } : {}),
           ...(isCodingAndQcReallocation
             ? {
-              allocatedTo: selectedItem.allocatedTo,
+              allocatedTo: null,
               allocatedBy,
-              allocatedToModel,
+              allocatedToModel: null,
               allocatedByModel
             }
             : {})
@@ -17115,7 +17122,10 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
                       {
                         $and: [
                           { $ne: [{ $ifNull: ["$$log.taskTitle", ""] }, ""] },
-                          { $ne: ["$$log.expectedCompletionDate", null] }
+                          { $or: [
+                            { $ne: [{ $ifNull: ["$$log.expectedCompletionDate", null] }, null] },
+                            { $ne: [{ $ifNull: ["$$log.deliveryDate", null] }, null] }
+                          ] }
                         ]
                       }
                     ]
@@ -17334,6 +17344,7 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
           deliveryDate: "$rndTaskState.deliveryDate",
           expectedCompletionDate: "$rndTaskState.expectedCompletionDate",
           taskTitle: "$rndTaskState.taskTitle",
+          priority: "$rndTaskState.priority",
           allocationDescription: "$rndTaskState.allocationDescription",
           taskTimeline: "$rndTaskState.taskTimeline",
           latestActivityLog: 1
@@ -17698,6 +17709,7 @@ export const TransferResearchAndDevelopmentTask = async (req, res) => {
       deliveryDate: currentAllocation.deliveryDate || null,
       expectedCompletionDate: nextExpectedCompletionDate,
       taskTitle: currentAllocation.taskTitle || "Coding & QC",
+      priority: currentAllocation.priority || "Medium",
       allocationDescription: currentAllocation.allocationDescription || "",
       taskBy: new mongoose.Types.ObjectId(codingAndQcTaskId),
       taskTo: currentAllocation.taskTo || "Coding & QC",

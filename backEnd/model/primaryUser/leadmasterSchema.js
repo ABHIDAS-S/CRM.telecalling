@@ -181,6 +181,7 @@ const activityLogItemSchema = new mongoose.Schema(
     taskDescription: { type: String, trim: true, default: "" },
     taggedLicenseNumber: { type: Number, default: null, set: toNullableNumber },
     taskTitle: { type: String, trim: true, default: "" },
+    priority: { type: String, enum: ["High", "Medium", "Low"], default: "Medium" },
     allocationDescription: { type: String, trim: true, default: "" },
     taskRemark: { type: String, trim: true, default: "" },
     taskStatus: {

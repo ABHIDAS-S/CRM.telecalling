@@ -111,6 +111,9 @@ console.log("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
 
     const branches = await Product.find({
       "selected.branch_id": new mongoose.Types.ObjectId(branch)
+    }).populate({
+      path: "defaultservices",
+      select: "productName shortName productPrice productorservicetype selected status"
     })
     const services = await Service.find({ branch: new mongoose.Types.ObjectId(branch) })
     if (branches && branches.length || services && services.length) {

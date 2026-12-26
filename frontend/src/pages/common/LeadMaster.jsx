@@ -940,7 +940,8 @@ const BulkLeadSelect = ({
   options = [],
   placeholder,
   disabled = false,
-  onChange
+  onChange,
+  onSearch
 }) => {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
@@ -954,7 +955,7 @@ const BulkLeadSelect = ({
       .toLowerCase()
       .includes(search.trim().toLowerCase())
   )
-  const isSearchable = options.length > 8
+  const isSearchable = Boolean(onSearch) || options.length > 8
 
   useEffect(() => {
     if (!open) return undefined
@@ -1023,7 +1024,7 @@ const BulkLeadSelect = ({
                 <input
                   autoFocus
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => { setSearch(event.target.value); onSearch?.(event.target.value) }}
                   placeholder="Search..."
                   className="h-7 w-full rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] text-slate-700 outline-none placeholder:text-slate-400 focus:border-[#1B2A4A] focus:bg-white"
                 />
@@ -1078,6 +1079,7 @@ const BulkLeadWorkspace = ({
   setExpandedCustomerIds,
   productOptions = [],
   customerOptions = [],
+  onCustomerSearch,
   partners = [],
   commonValues,
   setCommonValues,
@@ -1323,7 +1325,7 @@ const BulkLeadWorkspace = ({
             <div className="contents">
               <div className="flex min-w-0 items-center gap-1.5">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#1B2A4A] text-[11px] font-bold text-white">{customerIndex + 1}</span>
-                <BulkLeadSelect className="flex-1" value={customer.customerId} options={bulkCustomerOptions} placeholder="Select customer" disabled={isReadOnly} onChange={(event) => selectBulkCustomer(customer.id, event.target.value)} />
+                <BulkLeadSelect className="flex-1" value={customer.customerId} options={bulkCustomerOptions} placeholder="Select customer" disabled={isReadOnly} onSearch={onCustomerSearch} onChange={(event) => selectBulkCustomer(customer.id, event.target.value)} />
                 {hasDuplicateProduct && <span title="Duplicate customer-product row. It will still be created after review." className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-500 text-[11px] font-bold text-white">!</span>}
               </div>
               <input
@@ -1791,6 +1793,9 @@ const LeadMaster = ({
   const [selectedLicense, setSelectedLicense] = useState(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [customerOptions, setCustomerOptions] = useState([])
+  const hydratedLeadRef = useRef(null)
+  const [customerSearch, setCustomerSearch] = useState("")
+  const [debouncedCustomerSearch, setDebouncedCustomerSearch] = useState("")
   const [isleadForOpen, setIsleadForOpen] = useState(false)
   const [isLicenseOpen, setIslicenseOpen] = useState(false)
   const [branches, setBranches] = useState([])
@@ -2034,6 +2039,12 @@ console.log(originalCustomerTableData)
 
   const { data: alluser, loading: usersLoading } = UseFetch("/auth/getallUsers")
   const { data: partnerCustomers } = UseFetch("/customer/getPartnerCustomers")
+  const useRemoteCustomerSearch = (process === "Registration" && !Data) || process === "edit"
+  const initialLeadCustomerId = Data?.[0]?.customerName?._id || ""
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedCustomerSearch(customerSearch.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [customerSearch])
   const {
     data: customerData,
     loading: customerLoading,
@@ -2041,7 +2052,7 @@ console.log(originalCustomerTableData)
   } = UseFetch(
     loggeduser &&
       selectedBranch &&
-      `/customer/getallCustomer?branchSelected=${selectedBranch}`,
+      `/customer/getallCustomer?branchSelected=${selectedBranch}${process === "Registration" && !Data ? "&compact=true" : ""}${useRemoteCustomerSearch ? `&limited=true&search=${encodeURIComponent(debouncedCustomerSearch)}&customerId=${encodeURIComponent(initialLeadCustomerId)}` : ""}`,
     { cacheTime: 5 * 60 * 1000 }
   )
   // Partner Selection uses customer records that are explicitly marked as
@@ -2324,8 +2335,10 @@ console.log(originalCustomerTableData)
       Data.length > 0 &&
       customerOptions &&
       customerOptions.length &&
-      loggeduser
+      loggeduser &&
+      hydratedLeadRef.current !== Data[0]
     ) {
+      hydratedLeadRef.current = Data[0]
       if (Data[0]?.selfAllocation) {
         setselfAllocationChangable(false)
       }
@@ -2812,7 +2825,7 @@ console.log(licenses)
   }, [onClosingDraftChange, process, selectedleadlist, watchMain])
 
   useEffect(() => {
-    if (customerData && customerData.length > 0) {
+    if (Array.isArray(customerData)) {
       setallcustomer(customerData)
       setcustomerapichange(false)
     }
@@ -2834,7 +2847,7 @@ console.log(licenses)
     setcustomerTableData(unique)
   }, [originalCustomerTableData, temporaryCustomerTableData])
   useEffect(() => {
-    if (customerData && customerData.length && selectedBranch) {
+    if (Array.isArray(customerData) && selectedBranch) {
       const primaryProductIds = new Set(
         (leadList || [])
           .filter(
@@ -2954,7 +2967,15 @@ console.log(licenses)
             .toLowerCase()
         }]
       })
-      setCustomerOptions(options)
+      setCustomerOptions((previous) => {
+        if (!useRemoteCustomerSearch) return options
+        const selectedIds = new Set([
+          String(selectedCustomer?.value || ""),
+          ...bulkLeadCustomers.map((customer) => String(customer.customerId || ""))
+        ])
+        const optionKeys = new Set(options.map((option) => option.optionId))
+        return [...options, ...previous.filter((option) => selectedIds.has(String(option.value)) && !optionKeys.has(option.optionId))]
+      })
     }
   }, [customerData, leadList, selectedBranch])
 
@@ -5547,9 +5568,9 @@ console.log(licenses)
           }`}
           style={{
             opacity:
-              productLoading || usersLoading || customerLoading ? 0.2 : 1,
+              productLoading || usersLoading || (customerLoading && !useRemoteCustomerSearch) ? 0.2 : 1,
             pointerEvents:
-              productLoading || usersLoading || customerLoading
+              productLoading || usersLoading || (customerLoading && !useRemoteCustomerSearch)
                 ? "none"
                 : "auto",
             transition: "opacity 0.3s ease-in-out"
@@ -5619,6 +5640,7 @@ convertexcel
                   setExpandedCustomerIds={setExpandedBulkCustomerIds}
                   productOptions={bulkProductOptions}
                   customerOptions={customerOptions}
+                  onCustomerSearch={useRemoteCustomerSearch ? setCustomerSearch : undefined}
                   partners={partner}
                   commonValues={bulkCommonValues}
                   setCommonValues={setBulkCommonValues}
@@ -5651,17 +5673,19 @@ convertexcel
                           isDisabled={isReadOnly}
                           isSearchable
                           placeholder="Search customer, mobile, product or license..."
-                          noOptionsMessage={() => "No matching customer found"}
+                          noOptionsMessage={() => customerLoading ? "Searching customers..." : "No matching customer found"}
+                          isLoading={customerLoading}
+                          onInputChange={(input, action) => { if (useRemoteCustomerSearch && action.action === "input-change") setCustomerSearch(input) }}
                           value={
                             customerOptions.length > 0
                               ? (customerOptions.find(
                                   (o) => o.value === watchMain("customerName")
-                                ) ?? null)
-                              : null
+                                ) ?? (selectedCustomer?.value === watchMain("customerName") ? selectedCustomer : null))
+                              : (selectedCustomer?.value === watchMain("customerName") ? selectedCustomer : null)
                           }
                           getOptionLabel={(o) => o.label}
                           getOptionValue={(o) => o.optionId}
-                          filterOption={customFilter}
+                          filterOption={useRemoteCustomerSearch ? null : customFilter}
                           formatOptionLabel={(option, { context }) =>
                             context === "menu" ? (
                               <div className="flex min-w-0 items-center justify-between gap-3 py-0.5">
