@@ -765,7 +765,28 @@ console.log(editIndex)
   }
 
   const handleDelete = (index) => {
-    setTableData((prev) => prev.filter((_, i) => i !== index))
+    setTableData((prev) => {
+      const removed = prev[index]
+      const remaining = prev.filter((_, i) => i !== index)
+      const license = String(removed?.licensenumber ?? "").trim()
+      if (
+        String(removed?.productorservicetype || "").toLowerCase() !== "primaryproduct" ||
+        !license ||
+        remaining.some((row) =>
+          String(row?.productorservicetype || "").toLowerCase() === "primaryproduct" &&
+          String(row?.licensenumber ?? "").trim() === license
+        )
+      ) return remaining
+
+      return remaining.map((row) => {
+        if (!["additionalservice", "enhancedservice"].includes(String(row?.productorservicetype || "").toLowerCase())) return row
+        return {
+          ...row,
+          taggeddata: (row.taggeddata || []).filter((tag) => String(tag?.licensenumber ?? tag?.licenseNumber ?? "").trim() !== license),
+          taggedLicenses: (row.taggedLicenses || []).filter((tag) => String(tag).trim() !== license)
+        }
+      })
+    })
   }
   console.log(tableData)
   console.log("hhhh")

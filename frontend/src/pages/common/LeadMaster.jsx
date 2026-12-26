@@ -1847,13 +1847,10 @@ console.log(originalCustomerTableData)
   const customerNameValue = watchModal("customerName")
   const customerMainValue = watchMain("customerName")
   const customerIdValue = watchModal("customerid")
-  const customerMainIdValule = watchMain("customerid")
   const [isTradeOpen, setIsTradeOpen] = useState(false)
   const [tradeSearch, setTradeSearch] = useState("")
   const discountAmount = watchMain("discamnt")
   const tradeDropdownRef = useRef(null)
-  const isFirstRender = useRef(true)
-  const isMobileTypedByUser = useRef(false)
   const initialDetailsDiscountRef = useRef(0)
   // Existing leads store both the original row values and the discounted
   // document totals. Keep the saved totals during the initial hydration so
@@ -1866,7 +1863,9 @@ console.log(originalCustomerTableData)
   console.log(customerNameValue)
   console.log(customerIdValue)
   const [duplicateWarning, setDuplicateWarning] = useState("")
-  const [checkingDuplicate, setCheckingDuplicate] = useState(false)
+  const [modalDuplicateWarning, setModalDuplicateWarning] = useState("")
+  const [checkingMainDuplicate, setCheckingMainDuplicate] = useState(false)
+  const [checkingModalDuplicate, setCheckingModalDuplicate] = useState(false)
   const { data: productData, loading: productLoading } = UseFetch(
     loggeduser &&
       selectedBranch &&
@@ -2117,53 +2116,44 @@ console.log(originalCustomerTableData)
   //   }
   // }, [selfAllocation, unregister]);
   useEffect(() => {
+    let active = true
     const cleanedMobile = String(mobileValue || "")
       .replace(/^\+?91/, "")
       .replace(/\D/g, "")
     console.log(cleanedMobile)
     const cleanedName = String(customerNameValue || "").trim()
 
-    if (cleanedMobile.length !== 10 || !cleanedName) {
-      setDuplicateWarning("")
+    setModalDuplicateWarning("")
+    if (!modalOpen || cleanedMobile.length !== 10 || !cleanedName) {
+      setCheckingModalDuplicate(false)
       return
     }
+    setCheckingModalDuplicate(true)
     console.log("hh")
     const timer = setTimeout(async () => {
       try {
-        setCheckingDuplicate(true)
-
         const res = await api.post("/lead/check-customer-duplicate", {
           mobile: cleanedMobile,
           customerName: cleanedName,
           customerId: customerIdValue || ""
         })
         console.log(res)
-        if (res?.data?.exists) {
-          setDuplicateWarning(res.data.message)
-        } else {
-          setDuplicateWarning("")
-        }
+        if (active) setModalDuplicateWarning(res?.data?.exists ? res.data.message : "")
       } catch (error) {
-        setDuplicateWarning("")
+        if (active) setModalDuplicateWarning("")
       } finally {
-        setCheckingDuplicate(false)
+        if (active) setCheckingModalDuplicate(false)
       }
     }, 500)
 
-    return () => clearTimeout(timer)
-  }, [mobileValue, customerNameValue, customerIdValue])
+    return () => { active = false; clearTimeout(timer) }
+  }, [mobileValue, customerNameValue, customerIdValue, modalOpen])
   console.log(duplicateWarning)
   console.log(mobileValue)
   console.log(customerNameValue)
   console.log(customerIdValue)
   useEffect(() => {
-    if (isFirstRender.current) {
-      console.log(isFirstRender)
-      isFirstRender.current = false
-      return
-    }
-    console.log(isMobileTypedByUser)
-    if (!isMobileTypedByUser.current) return
+    let active = true
     const cleanedMobile = String(mobileMainValue || "")
       .replace(/^\+?91/, "")
       .replace(/\D/g, "")
@@ -2171,39 +2161,30 @@ console.log(originalCustomerTableData)
       customerOptions.find((o) => o.value === customerMainValue) || null
 
     const customerName = selectedCustomerOption?.label || ""
-    console.log(cleanedMobile)
     const cleanedName = String(customerName || "").trim()
-    console.log(cleanedName)
-
+    setDuplicateWarning("")
     if (cleanedMobile.length !== 10 || !cleanedName) {
-      setDuplicateWarning("")
+      setCheckingMainDuplicate(false)
       return
     }
-    console.log("hh")
+    setCheckingMainDuplicate(true)
     const timer = setTimeout(async () => {
       try {
-        setCheckingDuplicate(true)
-
         const res = await api.post("/lead/check-customer-duplicate", {
           mobile: cleanedMobile,
           customerName: cleanedName,
-          customerId: customerMainIdValule || ""
+          customerId: customerMainValue || ""
         })
-        console.log(res)
-        if (res?.data?.exists) {
-          setDuplicateWarning(res.data.message)
-        } else {
-          setDuplicateWarning("")
-        }
+        if (active) setDuplicateWarning(res?.data?.exists ? res.data.message : "")
       } catch (error) {
-        setDuplicateWarning("")
+        if (active) setDuplicateWarning("")
       } finally {
-        setCheckingDuplicate(false)
+        if (active) setCheckingMainDuplicate(false)
       }
     }, 500)
 
-    return () => clearTimeout(timer)
-  }, [mobileMainValue])
+    return () => { active = false; clearTimeout(timer) }
+  }, [mobileMainValue, customerMainValue, customerOptions])
   console.log(duplicateWarning)
   useEffect(() => {
     if (!selectedleadlist || selectedleadlist.length === 0) {
@@ -4706,9 +4687,9 @@ console.log(licenses)
     console.log(data)
     console.log(duplicateWarning)
     if (duplicateWarning) return
+    if (checkingMainDuplicate) { toast.info("Checking customer details. Please wait."); return }
     if (submitLoading) return
     setsubmitLoading(true)
-    if (duplicateWarning) return
     const submitData = { ...data }
     if (submitData.zeroAmountTask && typeof submitData.zeroAmountTask === "object") {
       submitData.zeroAmountTask =
@@ -5009,7 +4990,8 @@ console.log(licenses)
     console.log(customerData)
     console.log("hhhh")
     console.log(duplicateWarning)
-    if (duplicateWarning) return
+    if (modalDuplicateWarning) return
+    if (checkingModalDuplicate) { toast.info("Checking customer details. Please wait."); return }
     console.log(duplicateWarning)
 
     if (modalloader) return
@@ -5923,7 +5905,6 @@ convertexcel
                       readOnly={isReadOnly}
                       placeholder="Mobile..."
                       onChange={(e) => {
-                        isMobileTypedByUser.current = true
                         mobileRegister.onChange(e)
                       }}
                       className={`h-7 w-full border border-gray-300 rounded px-2 text-xs outline-none bg-[#EEF2F8] ${
@@ -7720,9 +7701,9 @@ convertexcel
                             placeholder="Mobile"
                             className="h-8 w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 text-[12px] outline-none transition focus:border-[#1B2A4A] focus:ring-2 focus:ring-[#1B2A4A]/10"
                           />
-                          {duplicateWarning && (
+                          {modalDuplicateWarning && (
                             <p className="mt-1 text-xs font-medium text-red-500">
-                              {duplicateWarning}
+                              {modalDuplicateWarning}
                             </p>
                           )}
                           {errorsModal.mobile && (
