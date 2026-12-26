@@ -59,7 +59,9 @@ const MyDatePicker = ({
   inlineOnMobile = false,
   hideLabels = false,
   paymentHistoryStyle = false,
-  closeOnMouseLeave = false
+  closeOnMouseLeave = false,
+  single = false,
+  startLabel = "Start date"
 }) => {
   const [startPickerOpen, setStartPickerOpen] = useState(false)
   const [endPickerOpen, setEndPickerOpen] = useState(false)
@@ -167,7 +169,7 @@ const MyDatePicker = ({
         onMouseLeave={closeOnMouseLeave ? scheduleStartClose : undefined}
       >
         <span className={`${hideLabels ? "sr-only" : `${compact ? "text-[9px]" : "text-[10px]"} font-semibold uppercase tracking-wide text-slate-500`}`}>
-          Start date
+          {startLabel}
         </span>
         <DatePicker
           selected={toPickerDate(dates?.startDate)}
@@ -181,7 +183,7 @@ const MyDatePicker = ({
           onClickOutside={() => setStartPickerOpen(false)}
           calendarContainer={closeOnMouseLeave ? StartCalendarContainer : undefined}
           dateFormat={paymentHistoryStyle ? "dd MMM yyyy" : "dd/MM/yyyy"}
-          placeholderText="Start date"
+          placeholderText={startLabel}
           customInput={<CustomInput />}
           wrapperClassName="w-full"
           popperClassName="!z-[9999]"
@@ -194,7 +196,7 @@ const MyDatePicker = ({
           disabled={view}
         />
       </label>
-      <label
+      {!single && <label
         className={`${pickerWidth} flex flex-col ${compact ? "gap-0.5" : "gap-1"}`}
         onMouseLeave={closeOnMouseLeave ? scheduleEndClose : undefined}
       >
@@ -225,7 +227,7 @@ const MyDatePicker = ({
           }
           disabled={view}
         />
-      </label>
+      </label>}
     </div>
   )
 }

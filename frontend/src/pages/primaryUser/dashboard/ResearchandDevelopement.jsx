@@ -231,7 +231,7 @@ const toWorkItem = (lead) => ({
   taskTitle: lead.taskTitle || "",
   allocationDescription: lead.allocationDescription || "",
   priority: lead.priority || "Medium",
-  due: formatWorkDate(lead.followupClosedDate),
+  due: formatWorkDate(lead.deliveryDate),
   followupClosedDate: toDateInputValue(lead.followupClosedDate),
   status: lead.assignedDeveloper ? lead.taskStatus || "Pending" : "New",
   progress: 0,
@@ -459,7 +459,7 @@ export default function ResearchandDevelopement() {
     setAllocation({
       allocationDate: toDateInputValue(item.followupClosedDate),
       allocationTime: getCurrentTime(),
-      deliveryDate: toDateInputValue(item.deliveryDate || item.followupClosedDate),
+      deliveryDate: toDateInputValue(item.deliveryDate),
       assignedBy: loggedUser?.name || "",
       projectManager: item.projectManagerId || "",
       assignedDeveloper: item.assignedDeveloper || "",
@@ -879,7 +879,7 @@ function AllocationModal({ work, value, developmentStaff, projectManagers, onCha
         </div>
         <section className="rounded-xl border border-blue-100 bg-white/90 p-2 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md"><CalendarDays size={16} /></span><div><p className="text-xs font-bold text-slate-800">Delivery date</p><p className="text-[10px] text-slate-500">Set when this work must be delivered.</p></div></div>
+            <div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md"><CalendarDays size={16} /></span><div><p className="text-xs font-bold text-slate-800">Lead delivery date</p><p className="text-[10px] text-slate-500">Shared across all tasks for this lead.</p></div></div>
             <label className="block min-w-[190px]"><span className="sr-only">Delivery date</span><input required type="date" value={value.deliveryDate} onChange={(event) => set("deliveryDate", event.target.value)} className="h-10 w-full cursor-pointer rounded-lg border border-blue-200 bg-blue-50/40 px-3 text-sm font-semibold text-slate-800 shadow-sm outline-none transition hover:border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
           </div>
         </section>
@@ -903,7 +903,7 @@ function AllocationModal({ work, value, developmentStaff, projectManagers, onCha
         <div className="space-y-2">
           <div className="grid min-w-0 gap-x-3 gap-y-2 sm:grid-cols-2">
             <Field label="Assigned by"><input readOnly value={value.assignedBy || "-"} className={inputClass} /></Field>
-            <Field label="Project Manager"><select required value={value.projectManager} onChange={(e) => set("projectManager", e.target.value)} className={selectClass} disabled={projectManagers.length === 0}><option value="">{projectManagers.length ? "Select project manager" : "No staff available"}</option>{projectManagers.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
+            <Field label="Lead Project Manager"><select required value={value.projectManager} onChange={(e) => set("projectManager", e.target.value)} className={selectClass} disabled={projectManagers.length === 0}><option value="">{projectManagers.length ? "Select project manager" : "No staff available"}</option>{projectManagers.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
             <Field label="Assigned developer"><select required value={value.assignedDeveloper} onChange={(e) => set("assignedDeveloper", e.target.value)} className={selectClass} disabled={developmentStaff.length === 0}><option value="">{developmentStaff.length ? "Select R&D staff" : "No R&D staff available"}</option>{developmentStaff.map((staff) => <option key={staff._id} value={staff._id}>{staff.name}</option>)}</select></Field>
             <Field label="Priority"><select value={value.priority} onChange={(e) => set("priority", e.target.value)} className={selectClass}>{["High", "Medium", "Low"].map((priority) => <option key={priority}>{priority}</option>)}</select></Field>
           </div>

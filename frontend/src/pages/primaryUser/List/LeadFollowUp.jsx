@@ -344,10 +344,6 @@ console.log(selectedData)
     "Wholesale Trading",
     "Others"
   ]
-  const selectedProductId =
-    selectedLeadProduct?.productorServiceId?._id ||
-    selectedLeadProduct?.productorServiceId ||
-    ""
   useEffect(() => {
     const licenseNumber = String(primaryProductForm.licenseNumber || "").trim()
 
@@ -398,19 +394,6 @@ console.log(selectedData)
     addProductType,
     editingCustomerProductIndex
   ])
-  const selectedProductDetails =
-    (selectedLeadProduct?.productorServiceId &&
-    typeof selectedLeadProduct.productorServiceId === "object"
-      ? selectedLeadProduct.productorServiceId
-      : branchProducts.find(
-          (product) => String(product?._id) === String(selectedProductId)
-        )) || {}
-  const firstStage = selectedProductDetails?.firstStage
-  const hasFirstStage = Boolean(firstStage)
-  const isCodingAndQcFirstStage =
-    String(firstStage?._id || firstStage || "") ===
-      "689c23493e94902039b97743" ||
-    /coding\s*(?:&|and)\s*qc/i.test(firstStage?.taskName || "")
   const projectManagerOptions = (
     usersData?.allusers || usersData?.data?.allusers || []
   )
@@ -2816,7 +2799,7 @@ console.log(selectedData)
       ) {
         newErrors.taggedLicenseNumber = "Tagged license number is required"
       }
-      if (formData.followupType === "closed" && isCodingAndQcFirstStage) {
+      if (formData.followupType === "closed") {
         if (!rndAllocation.projectManager) {
           newErrors.projectManager = "Project manager is required"
         }
@@ -2844,7 +2827,7 @@ console.log(selectedData)
           formData: {
             ...formData,
             taggedLicenseNumber,
-            rndAllocation: isCodingAndQcFirstStage ? rndAllocation : null
+            rndAllocation: formData.followupType === "closed" ? rndAllocation : null
           },
           collectionupdatedata
         }
@@ -4279,16 +4262,14 @@ console.log("hhh")
                       </div>
                     )}
 
-                  {formData.followupType === "closed" &&
-                    hasFirstStage &&
-                    isCodingAndQcFirstStage && (
+                  {formData.followupType === "closed" && (
                       <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-4">
                         <div className="mb-4">
                           <h3 className="text-sm font-bold text-blue-950">
-                            Allocate Coding &amp; QC Work
+                            Project Details
                           </h3>
                           <p className="mt-0.5 text-xs text-blue-700">
-                            This creates the first-stage R&amp;D task when the follow-up is submitted.
+                            Enter the project details for this follow-up.
                           </p>
                         </div>
                         <div className="grid gap-4 sm:grid-cols-2">

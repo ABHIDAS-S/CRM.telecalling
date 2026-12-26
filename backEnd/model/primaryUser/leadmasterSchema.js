@@ -289,6 +289,7 @@ const leadSchema = new mongoose.Schema(
       default: null,
     },
     dueDate: { type: Date, default: null },
+    deliveryDate: { type: Date, default: null },
     paymentVerified: { type: Boolean, default: false },
     source: { type: String, trim: true, default: "" },
     excessPaidAmount: { type: Number, default: 0, set: toZeroNumber },

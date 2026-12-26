@@ -11179,7 +11179,7 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
     let expectedCompletionDate = null;
     let codingAndQcTask = null;
 
-    if (formData.followupType === "closed" && isCodingAndQcFirstStage) {
+    if (formData.followupType === "closed") {
       const requiredFields = [
         rndAllocation.projectManager,
         rndAllocation.subject,
@@ -11202,13 +11202,13 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
         Staff.findById(rndAllocation.projectManager)
           .select("_id")
           .lean(),
-        Task.findById(followupFirstStage).select("_id taskName").lean()
+        isCodingAndQcFirstStage ? Task.findById(followupFirstStage).select("_id taskName").lean() : null
       ]);
 
       if (!projectManager) {
         return res.status(400).json({ message: "Project manager must be a staff user" });
       }
-      if (!codingAndQcTask) {
+      if (isCodingAndQcFirstStage && !codingAndQcTask) {
         return res.status(404).json({ message: "Coding & QC task was not found" });
       }
     }
@@ -11272,6 +11272,11 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
       taskfromFollowup: false
     };
 
+    if (formData.followupType === "closed") {
+      activityEntry.taskTitle = String(rndAllocation.subject).trim();
+      activityEntry.deliveryDate = expectedCompletionDate;
+    }
+
     if (
       formData.followupType === "closed"
     ) {
@@ -11297,7 +11302,7 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
         allocationDate: new Date(),
         allocationTime: new Date().toTimeString().slice(0, 5),
         deliveryDate: expectedCompletionDate,
-        expectedCompletionDate,
+        expectedCompletionDate: null,
         taskTitle: String(rndAllocation.subject).trim(),
         allocationDescription: String(formData.Remarks || rndAllocation.subject).trim(),
         taskBy: codingAndQcTask._id,
@@ -11392,6 +11397,9 @@ export const UpdateLeadfollowUpDate = async (req, res) => {
     // lead closed
     if (formData.followupType === "closed") {
       updateDoc.$set.reallocatedTo = shouldReallocateToFirstStage
+      updateDoc.$set.projectManager = projectManager._id
+      updateDoc.$set.deliveryDate = expectedCompletionDate
+      updateDoc.$set.dueDate = expectedCompletionDate
       if (formData.followupType === "closed" && isCodingAndQcFirstStage) {
         updateDoc.$set.allocationType = followupFirstStage
         updateDoc.$set.reallocatedTo = false
@@ -17211,6 +17219,7 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
             $first: "$latestRndAllocationLog.taskallocatedBy"
           },
           projectManagerId: { $first: "$projectManager" },
+          leadDeliveryDate: { $first: "$deliveryDate" },
           rndTaskState: { $first: "$latestRndAllocationLog" },
           latestActivityLog: { $first: "$latestActivityLog" },
           isCodingAndQcAllocation: { $first: "$isCodingAndQcAllocation" },
@@ -17341,7 +17350,7 @@ export const GetResearchAndDevelopmentLeads = async (req, res) => {
           taskSessions: "$rndTaskState.taskSessions",
           allocationDate: "$rndTaskState.allocationDate",
           allocationTime: "$rndTaskState.allocationTime",
-          deliveryDate: "$rndTaskState.deliveryDate",
+          deliveryDate: { $ifNull: ["$leadDeliveryDate", "$rndTaskState.deliveryDate"] },
           expectedCompletionDate: "$rndTaskState.expectedCompletionDate",
           taskTitle: "$rndTaskState.taskTitle",
           priority: "$rndTaskState.priority",
@@ -17906,6 +17915,7 @@ export const AllocateResearchAndDevelopmentTask = async (req, res) => {
           allocatedToModel: "Staff",
           allocatedByModel: assigningStaff ? "Staff" : "Admin",
           projectManager: projectManagerStaff._id,
+          deliveryDate: new Date(deliveryDate),
           dueDate: expectedCompletionDate || allocationDate || new Date()
         }
       },

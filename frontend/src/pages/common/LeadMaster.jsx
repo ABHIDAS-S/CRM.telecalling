@@ -17,6 +17,7 @@ import {
   FaLandmark,
 } from "react-icons/fa"
 import Select from "react-select"
+import MyDatePicker from "../../components/common/MyDatePicker"
 import { useForm, Controller } from "react-hook-form"
 import PopUp from "../../components/common/PopUp"
 import { toast } from "react-toastify"
@@ -6149,12 +6150,21 @@ convertexcel
                       <label className="block text-xs font-semibold text-gray-600 mb-1">
                         Due Date
                       </label>
-                      <input
-                        type="date"
-                        {...registerMain("dueDate", {
-                          required: "Due Date is required"
-                        })}
-                        className="h-8 w-full border border-gray-300 rounded px-3 text-sm outline-none bg-[#EEF2F8]"
+                      <Controller
+                        name="dueDate"
+                        control={controlMain}
+                        rules={{ required: "Due Date is required" }}
+                        render={({ field }) => (
+                          <MyDatePicker
+                            dates={{ startDate: field.value ? new Date(`${String(field.value).slice(0, 10)}T00:00:00`) : null }}
+                            setDates={(update) => {
+                              const { startDate: date } = update({ startDate: field.value ? new Date(`${String(field.value).slice(0, 10)}T00:00:00`) : null })
+                              field.onChange(date ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : "")
+                              field.onBlur()
+                            }}
+                            single startLabel="Due Date" compact fullWidth inlineOnMobile hideLabels paymentHistoryStyle view={isReadOnly}
+                          />
+                        )}
                       />
                       {errorsMain.dueDate && (
                         <p className="text-red-500 text-xs mt-1">
