@@ -77,6 +77,7 @@ export default function OwnLeadList() {
   )
   const [tableData, setTableData] = useState([])
   const [loggedUser, setLoggedUser] = useState(null)
+console.log(loggedUser?.role)
   const [selectedLeadId, setselectedLeadId] = useState(null)
   const [ownLead, setownLead] = useState(!!location?.state?.ownLead)
   const selecteduserBranch = reduxSelectedBranch
@@ -88,6 +89,7 @@ export default function OwnLeadList() {
   const [selectedProductFilter, setSelectedProductFilter] = useState("")
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("")
   const [leadStatusFilter, setLeadStatusFilter] = useState("live")
+  const [completedDateBasis, setCompletedDateBasis] = useState("leadClosedDate")
   const [dates, setDates] = useState(() => {
     const today = new Date()
     return {
@@ -131,18 +133,7 @@ export default function OwnLeadList() {
       document.removeEventListener("keydown", closeOnEscape)
     }
   }, [isAdvancedFiltersOpen])
-  // const { data: companybranches } = UseFetch("/branch/getBranch")
 
-  // const { data: ownedlead, loading } = UseFetch(
-  //   loggedUser &&
-  //     selecteduserBranch &&
-  //     dates.startDate &&
-  //     `/lead/ownregisteredLead?userId=${loggedUser._id}&role=${
-  //       location?.state?.role ? location?.state?.role : loggedUser.role
-  //     }&selectedBranch=${selecteduserBranch}&ownlead=${
-  //       location?.state?.role ? false : ownLead
-  //     }&startDate=${dates.startDate}&endDate=${dates.endDate}`
-  // )
   const useOwnedLead = ({
     loggedUser,
     selecteduserBranch,
@@ -152,6 +143,7 @@ export default function OwnLeadList() {
     selectedProductFilter,
     selectedCategoryFilter,
     leadStatusFilter,
+    completedDateBasis,
     leadGrouping,
     selectedTaskFilter,
     selectedTaskStatusFilter,
@@ -177,6 +169,7 @@ export default function OwnLeadList() {
         productModel,
         selectedCategoryFilter,
         leadStatusFilter,
+        completedDateBasis,
         leadGrouping,
         selectedTaskFilter,
         selectedTaskStatusFilter,
@@ -204,6 +197,7 @@ export default function OwnLeadList() {
             productModel,
             categoryId: selectedCategoryFilter,
             status: leadStatusFilter,
+            ...(leadStatusFilter === "completed" ? { completedDateBasis } : {}),
             followupClosedOnly: leadGrouping === "followupClosedBy",
             taskId: selectedTaskFilter,
             taskStatus: selectedTaskStatusFilter,
@@ -231,6 +225,7 @@ export default function OwnLeadList() {
     selectedProductFilter,
     selectedCategoryFilter,
     leadStatusFilter,
+    completedDateBasis,
     leadGrouping,
     selectedTaskFilter,
     selectedTaskStatusFilter,
@@ -321,6 +316,7 @@ export default function OwnLeadList() {
     selectedProductFilter,
     selectedCategoryFilter,
     leadStatusFilter,
+    completedDateBasis,
     leadGrouping,
     selectedTaskFilter,
     selectedTaskStatusFilter,
@@ -331,32 +327,37 @@ export default function OwnLeadList() {
     if (ownedlead && ownedlead.length > 0) {
       const groupedLeads = {}
       ownedlead.forEach((lead) => {
-        const followupClosing = [...(lead?.activityLog || [])]
-          .reverse()
+        const activities = [...(lead?.activityLog || [])].reverse()
+        const followupClosing = activities
           .find((activity) => activity?.followupClosed === true)
+        const taskMatches = leadGrouping === "taskBy" ? activities.filter((activity) => {
+          const taskById = String(activity?.taskBy?._id || activity?.taskBy || "")
+          const taskId = String(activity?.taskId?._id || activity?.taskId || "")
+          if (selectedTaskFilter && taskById !== selectedTaskFilter && taskId !== selectedTaskFilter) return false
+          if (!taskById && !taskId) return false
+          const completed = activity?.taskClosed === true || activity?.taskStatus === "Completed" || Boolean(activity?.taskCompletedAt)
+          if (selectedTaskStatusFilter === "completed" && !completed) return false
+          if (selectedTaskStatusFilter === "pending" && completed) return false
+          return true
+        }) : []
+        const matchingTask = taskMatches.find((activity) => activity?.taskallocatedTo || activity?.allocationDate) || taskMatches[0]
+        const assignedStaff = matchingTask?.taskallocatedTo
         const groupName =
           leadGrouping === "followupClosedBy"
             ? followupClosing?.submittedUser?.name || "Not follow-up closed"
-            : lead?.leadBy?.name || "Unknown"
+            : leadGrouping === "taskBy"
+              ? assignedStaff?.name || "Unassigned"
+              : lead?.leadBy?.name || "Unknown"
 
-        if (!groupedLeads[groupName]) groupedLeads[groupName] = []
-        groupedLeads[groupName].push(lead)
+        const groupKey = leadGrouping === "taskBy" ? String(assignedStaff?._id || "unassigned") : groupName
+        if (!groupedLeads[groupKey]) groupedLeads[groupKey] = { staffName: groupName, leads: [] }
+        groupedLeads[groupKey].leads.push(lead)
       })
-      setTableData(normalizeTableData(groupedLeads))
+      setTableData(Object.values(groupedLeads))
     } else {
       setTableData([])
     }
-  }, [ownedlead, leadGrouping])
-
-  const normalizeTableData = (data) => {
-    if (Array.isArray(data)) return [{ staffName: null, leads: data }]
-    if (typeof data === "object")
-      return Object.entries(data).map(([staffName, leads]) => ({
-        staffName,
-        leads
-      }))
-    return []
-  }
+  }, [ownedlead, leadGrouping, selectedTaskFilter, selectedTaskStatusFilter])
 
   const handleHistory = (item) => {
     setHistoryList(item.activityLog)
@@ -581,8 +582,8 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
                     log?.nextFollowUpDate
                 ).length || 0}
               </td>
-              <td className="border border-gray-200 px-2 py-1">
-                <TextTooltip value={item.leadDate?.toString().split("T")[0]} />
+              <td className="border border-gray-200 px-1 py-1 whitespace-normal break-words text-[11px] tabular-nums">
+                {item.leadDate?.toString().split("T")[0] || "-"}
               </td>
               <td className="border border-gray-200 px-2 py-1">
                 <TextTooltip value={item?.leadId} />
@@ -647,11 +648,11 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
     <table className="w-full table-fixed border-collapse border border-gray-200 text-sm">
       <colgroup>
         <col className="w-[3%]" />
-        <col className="w-[24%]" />
+        <col className="w-[23%]" />
         <col className="w-[11%]" />
-        <col className="w-[22%]" />
+        <col className="w-[20%]" />
         <col className="w-[10%]" />
-        <col className="w-[7%]" />
+        <col className="w-[10%]" />
         <col className="w-[6%]" />
         <col className="w-[17%]" />
       </colgroup>
@@ -864,6 +865,13 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
                       value={leadStatusFilter}
                       onChange={(value) => {
                         setLeadStatusFilter(value)
+                        if (value === "completed") {
+                          setLeadGrouping("leadBy")
+                          setCompletedDateBasis("leadClosedDate")
+                          setSelectedTaskFilter("")
+                          setSelectedTaskStatusFilter("")
+                        }
+                        if (value !== "live" && leadGrouping === "taskBy") setLeadGrouping("leadBy")
                         if (value === "lost") {
                           setLeadGrouping("leadBy")
                           setSelectedTaskFilter("")
@@ -911,6 +919,7 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
                             type="button"
                             onClick={() => {
                               setLeadGrouping("leadBy")
+                              setCompletedDateBasis("leadClosedDate")
                               setSelectedTaskFilter("")
                               setSelectedTaskStatusFilter("")
                             }}
@@ -934,7 +943,7 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
                               />
                             </div>
                           )}
-                          <label className="space-y-1">
+                          {leadGrouping !== "taskBy" && <label className="space-y-1">
                             <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Filter by</span>
                             <CustomSelect
                               value={leadGrouping}
@@ -949,11 +958,25 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
                                     ]
                               }
                             />
-                          </label>
-                          {leadStatusFilter !== "lost" && <label className="space-y-1">
+                          </label>}
+                          {leadStatusFilter === "completed" && <label className="space-y-1">
+                            <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Date by</span>
+                            <CustomSelect value={completedDateBasis} onChange={setCompletedDateBasis} className="w-full" options={[
+                              { value: "leadClosedDate", label: "Lead Closed Date" },
+                              { value: "collectionVerifiedDate", label: "Collection Verified Date" }
+                            ]} />
+                          </label>}
+                          {leadStatusFilter === "live" && <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                            <span className={`text-xs font-semibold ${leadGrouping === "taskBy" ? "text-emerald-700" : "text-slate-600"}`}>Task By</span>
+                            <button type="button" role="switch" aria-label="Group live leads by assigned staff" aria-checked={leadGrouping === "taskBy"} onClick={() => setLeadGrouping((current) => current === "taskBy" ? "leadBy" : "taskBy")} className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-200 ${leadGrouping === "taskBy" ? "bg-emerald-500" : "bg-slate-300"}`}>
+                              <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${leadGrouping === "taskBy" ? "translate-x-4" : "translate-x-0"}`} />
+                            </button>
+                          </div>}
+                          {!["lost", "completed"].includes(leadStatusFilter) && <label className="space-y-1">
                             <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Task</span>
                             <CustomSelect
                               value={selectedTaskFilter}
+                              fitViewport
                               onChange={(value) => {
                                 setSelectedTaskFilter(value)
                                 if (!value) setSelectedTaskStatusFilter("")
@@ -963,11 +986,12 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
                               options={[{ value: "", label: "All tasks" }, ...taskFilterOptions]}
                             />
                           </label>}
-                          {leadStatusFilter !== "lost" && selectedTaskFilter && (
+                          {!["lost", "completed"].includes(leadStatusFilter) && selectedTaskFilter && (
                             <label className="space-y-1">
                               <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Task status</span>
                               <CustomSelect
                                 value={selectedTaskStatusFilter}
+                                fitViewport
                                 onChange={setSelectedTaskStatusFilter}
                                 placeholder="All tasks"
                                 className="w-full"

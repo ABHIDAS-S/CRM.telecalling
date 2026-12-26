@@ -10,10 +10,12 @@ export function CustomSelect({
   labletrue = false,
   className = "",
   labelClassName = "",
-  placeholder = "Select option"
+  placeholder = "Select option",
+  fitViewport = false
 }) {
 
   const [open, setOpen] = useState(false)
+  const [menuLayout, setMenuLayout] = useState({ above: false, maxHeight: 224 })
   const containerRef = useRef(null)
 
   const getOptionValue = (option) => {
@@ -66,7 +68,17 @@ export function CustomSelect({
 
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          if (!open && fitViewport && containerRef.current) {
+            const rect = containerRef.current.getBoundingClientRect()
+            const below = window.innerHeight - rect.bottom - 16
+            const above = rect.top - 16
+            const desiredHeight = Math.min(options.length * 28 + 8, 224)
+            const placeAbove = below < desiredHeight && above > below
+            setMenuLayout({ above: placeAbove, maxHeight: Math.max(0, Math.min(224, placeAbove ? above : below)) })
+          }
+          setOpen((prev) => !prev)
+        }}
         className={`flex h-8 w-full items-center justify-between rounded-xl border bg-white px-3 text-left text-[12px] font-medium text-slate-700 shadow-sm transition ${
           open
             ? "border-slate-300 ring-2 ring-slate-200"
@@ -95,8 +107,8 @@ export function CustomSelect({
       </button>
 
       {open && (
-        <div className="absolute z-[70] mt-2 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
-          <div className="max-h-56 overflow-y-auto p-1">
+        <div className={`absolute z-[70] w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg ${fitViewport && menuLayout.above ? "bottom-full mb-2" : "mt-2"}`}>
+          <div className="max-h-56 overflow-y-auto p-1" style={fitViewport ? { maxHeight: menuLayout.maxHeight } : undefined}>
             {options.map((option, index) => {
               const optionValue = getOptionValue(option)
               const optionLabel = getOptionLabel(option)

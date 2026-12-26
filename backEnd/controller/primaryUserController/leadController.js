@@ -16570,6 +16570,7 @@ export const GetownLeadList = async (req, res) => {
       leadBy,
       followupClosedBy,
       followupClosedOnly,
+      completedDateBasis = "leadClosedDate",
       taskId,
       taskStatus,
       search = "",
@@ -16641,6 +16642,9 @@ export const GetownLeadList = async (req, res) => {
     }
 
     const normalizedStatus = String(status).toLowerCase();
+    if (normalizedStatus === "completed" && !["leadClosedDate", "collectionVerifiedDate"].includes(completedDateBasis)) {
+      return res.status(400).json({ message: "Invalid completed lead date filter" });
+    }
     if (!['all', 'live', 'other', 'lost', 'completed'].includes(normalizedStatus)) {
       return res.status(400).json({ message: "Invalid lead status" });
     }
@@ -16786,6 +16790,13 @@ export const GetownLeadList = async (req, res) => {
       parsedEnd.setDate(parsedEnd.getDate() + 1)
 
       const dateRange = { $gte: parsedStart, $lt: parsedEnd };
+      if (normalizedStatus === "completed") {
+        if (completedDateBasis === "collectionVerifiedDate") {
+          query.paymentHistory = { $elemMatch: { paymentVerified: true, verifiedAt: dateRange } };
+        } else {
+          query.leadClosedDate = dateRange;
+        }
+      } else {
       switch (salesFunnelStage) {
         case "Contacted":
           query.activityLog = {
@@ -16867,6 +16878,7 @@ export const GetownLeadList = async (req, res) => {
             query.leadDate = dateRange;
           }
           break;
+      }
       }
     }
 

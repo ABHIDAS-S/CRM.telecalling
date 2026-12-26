@@ -2074,7 +2074,34 @@ export const CustomerEdit = async (req, res) => {
 
     const getProductKey = (item) => {
       const id = item?.productid || item?.product_id || item?._id
-      return id ? String(id) : null
+      return id ? String(id?._id || id) : null
+    }
+
+    if (Array.isArray(tableData)) {
+      const remainingCounts = new Map()
+      for (const item of tableData) {
+        const key = getProductKey(item)
+        if (key) remainingCounts.set(key, (remainingCounts.get(key) || 0) + 1)
+      }
+      const removesProduct = oldSelected.some((item) => {
+        const key = getProductKey(item)
+        const count = remainingCounts.get(key) || 0
+        if (!count) return true
+        remainingCounts.set(key, count - 1)
+        return false
+      })
+      if (removesProduct) {
+        const actorId = req.owner?.userId
+        const [admin, staff] = mongoose.isValidObjectId(actorId)
+          ? await Promise.all([
+              Admin.exists({ _id: actorId }).session(session),
+              Staff.findById(actorId).select("role").session(session).lean()
+            ])
+          : [null, null]
+        if (!admin && !["admin", "manager"].includes(String(staff?.role || "").trim().toLowerCase())) {
+          throw new AppError("Only admins and managers can delete customer products", 403)
+        }
+      }
     }
 
     const normalizeLicenseNumber = (value) => {

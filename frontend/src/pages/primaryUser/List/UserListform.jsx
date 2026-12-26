@@ -684,7 +684,10 @@ const UserListform = () => {
   <div className="min-w-0 flex-1 overflow-hidden px-2 pb-2 pt-2 md:px-3 md:pb-3">
     <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-white shadow-md">
       <div className="min-w-0 flex-1 overflow-x-auto overflow-y-auto">
-        <table className="min-w-[980px] w-full divide-y divide-gray-100">
+        <table className="w-full min-w-[760px] table-fixed divide-y divide-gray-100 [&_th]:!min-w-0 [&_th]:!px-1.5 [&_th]:!py-2.5 [&_th]:!text-[10px] [&_th]:!tracking-normal [&_td]:!whitespace-normal [&_td]:!break-words [&_td]:!px-1.5 [&_td]:!py-2 [&_td]:!text-xs [&_td_div]:!text-xs [&_td_span]:!px-1.5">
+          <colgroup>
+            {[3, 7, 9, 4, 16, 9, 10, 9, 6, 9, 8, 10].map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}
+          </colgroup>
           <thead>
             <tr>
               <th className="sticky top-0 z-10 px-4 py-3.5 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-16 bg-sky-50 border-b border-gray-200">
@@ -843,6 +846,7 @@ const UserListform = () => {
                       <td className="px-4 py-3.5 whitespace-nowrap text-sm text-gray-700">
                         {user?.mobile}
                       </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap text-sm text-gray-700">{user?.department?.department || "-"}</td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         <span className="inline-flex px-2.5 py-1 text-xs font-medium rounded-full bg-blue-50 text-blue-700">
                           {user?.designation}
@@ -868,6 +872,7 @@ const UserListform = () => {
                           <span className="text-gray-400 italic">Not assigned</span>
                         )}
                       </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap text-sm">{user.isVerified ? "Active" : "Deactive"}</td>
                       <td className="px-4 py-3.5 whitespace-nowrap text-center">
                         <div className="flex items-center justify-center space-x-2">
                           <button

@@ -873,7 +873,21 @@ export const PaymentHistoryModal = ({
               </div>
             )}
 
-            <div className="flex items-center gap-2 sm:ml-auto">
+            <div className="flex flex-wrap items-center gap-5 sm:ml-auto sm:gap-8">
+            {isdepartmentisAccountant && (
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-100">
+                  <DollarSign className="h-4 w-4 text-indigo-600" />
+                </span>
+                <div>
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">Net amount</p>
+                  <p className="text-lg font-bold text-indigo-700">
+                    {selectedLead?.netAmount == null ? "—" : formatAmount(selectedLead.netAmount)}
+                  </p>
+                </div>
+              </div>
+            )}
+            <div className="flex items-center gap-2">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-100">
                 <ShieldAlert className="h-4 w-4 text-blue-600" />
               </span>
@@ -886,6 +900,7 @@ export const PaymentHistoryModal = ({
                   {formatAmount(balanceAmount)}
                 </p>
               </div>
+            </div>
             </div>
           </div>
         </div>
