@@ -12410,7 +12410,7 @@ export const RejectTask = async (req, res) => {
 
 export const GetclosedLeads = async (req, res) => {
   try {
-    const { selectedBranch, startDate, endDate, page = 1, limit = 50 } = req.query;
+    const { selectedBranch, startDate, endDate, search = "", page = 1, limit = 50 } = req.query;
 
     if (!selectedBranch) {
       return res.status(400).json({
@@ -12479,6 +12479,33 @@ export const GetclosedLeads = async (req, res) => {
       query.leadClosedDate = closedDateRange;
     }
 
+    const searchText = String(search).trim();
+    if (searchText) {
+      const escaped = searchText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const pattern = new RegExp(escaped, "i");
+      const [customers, products, services] = await Promise.all([
+        Customer.find({ customerName: pattern }).select("_id").lean(),
+        Product.find({ $or: [{ productName: pattern }, { shortName: pattern }] }).select("_id").lean(),
+        Service.find({ serviceName: pattern }).select("_id").lean()
+      ]);
+      const numberMatches = (value) => ({
+        $regexMatch: { input: { $convert: { input: value, to: "string", onError: "", onNull: "" } }, regex: escaped, options: "i" }
+      });
+      query.$or = [
+        { customerName: { $in: customers.map((item) => item._id) } },
+        { leadId: pattern }, { mobile: pattern }, { phone: pattern },
+        { "leadFor.productorServiceName": pattern },
+        { "leadFor.productorServiceId": { $in: [...products, ...services].map((item) => item._id) } },
+        { $expr: { $anyElementTrue: { $map: {
+          input: { $ifNull: ["$leadFor", []] }, as: "item", in: { $or: [
+            numberMatches("$$item.licenseNumber"),
+            { $anyElementTrue: { $map: { input: { $ifNull: ["$$item.licenseNumbers", []] }, as: "license", in: numberMatches("$$license.licenseNumber") } } },
+            { $anyElementTrue: { $map: { input: { $ifNull: ["$$item.taggeddata", []] }, as: "tag", in: numberMatches("$$tag.licensenumber") } } }
+          ] }
+        } } } }
+      ];
+    }
+
     const closedLeadsQuery = LeadMaster.find(query)
       .select(`
         leadId
@@ -12542,6 +12569,7 @@ export const GetclosedLeads = async (req, res) => {
         leadClosedDate: -1,
         leadConvertedDate: -1,
         leadDate: -1,
+        _id: -1,
       })
       .skip(skip)
       .limit(limitNumber)
@@ -16887,7 +16915,7 @@ export const GetownLeadList = async (req, res) => {
     // otherwise leads that already received follow-up activity disappear
     // from the drill-down even though they are counted in the funnel.
     const leadFields =
-      "leadId leadDate customerName leadBy leadByModel leadFor activityLog netAmount leadConfirmed leadLost reallocatedTo";
+      "leadId leadDate customerName leadBy leadByModel leadFor activityLog netAmount paymentHistory.receivedAmount leadConfirmed leadLost reallocatedTo";
     const [matchedLead, totalRecords, summaryRows] = await Promise.all([
       LeadMaster.find(query)
         .select(leadFields)

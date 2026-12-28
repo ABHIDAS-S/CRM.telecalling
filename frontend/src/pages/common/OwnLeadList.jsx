@@ -392,6 +392,8 @@ console.log(loggedUser?.role)
         )
       : false
     const isManager = loggedUser?.role === "Manager" ? true : false
+    const collectionAmount = (Array.isArray(item?.paymentHistory) ? item.paymentHistory : [])
+      .reduce((total, payment) => total + (Number(payment?.receivedAmount) || 0), 0)
     return (
       <>
         {/* MAIN ROW */}
@@ -540,6 +542,12 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
             </button>
           </td>
 
+          <td className="px-2 py-2 text-right border border-gray-200 whitespace-nowrap text-xs">
+            <span className="inline-flex items-center gap-0.5">
+              <IndianRupee className="w-3 h-3" />
+              {collectionAmount.toLocaleString("en-IN")}
+            </span>
+          </td>
           <td className="px-3 py-2 text-right border border-gray-200 whitespace-nowrap text-xs">
             <span className="inline-flex items-center gap-0.5">
               <IndianRupee className="w-3 h-3" />
@@ -559,7 +567,7 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
               <td className="border border-gray-200 px-1 py-1 text-center">No.of Calls</td>
               <td className="border border-gray-200 px-1 py-1">Lead Date</td>
               <td className="border border-gray-200 px-1 py-1">Lead ID</td>
-              <td className="border border-gray-200 px-1 py-1 whitespace-nowrap">
+              <td colSpan={2} className="border border-gray-200 px-1 py-1 whitespace-nowrap">
                 {leadViewMode === "product" ? "Last Remark" : "Product Name"}
               </td>
             </tr>
@@ -588,7 +596,7 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
               <td className="border border-gray-200 px-2 py-1">
                 <TextTooltip value={item?.leadId} />
               </td>
-              <td className="relative border border-gray-200 px-2 py-1 text-left">
+              <td colSpan={2} className="relative border border-gray-200 px-2 py-1 text-left">
                 {leadViewMode === "product" ? (
                   <TextTooltip value={lastLog?.remarks} className="font-medium text-red-500" align="right" />
                 ) : (
@@ -645,16 +653,17 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
   )
 
   const renderTable = (groups) => (
-    <table className="w-full table-fixed border-collapse border border-gray-200 text-sm">
+    <table className="w-full min-w-[900px] table-fixed border-collapse border border-gray-200 text-sm">
       <colgroup>
         <col className="w-[3%]" />
-        <col className="w-[23%]" />
-        <col className="w-[11%]" />
-        <col className="w-[20%]" />
+        <col className="w-[18%]" />
         <col className="w-[10%]" />
-        <col className="w-[10%]" />
-        <col className="w-[6%]" />
         <col className="w-[17%]" />
+        <col className="w-[10%]" />
+        <col className="w-[7%]" />
+        <col className="w-[6%]" />
+        <col className="w-[13%]" />
+        <col className="w-[16%]" />
       </colgroup>
       <thead className="bg-blue-600 text-white text-xs sticky top-0 z-10">
         <tr>
@@ -671,6 +680,7 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
             Event
           </th>
           <th className="border border-blue-500 px-2 py-2 text-center whitespace-nowrap">View</th>
+          <th className="border border-blue-500 px-2 py-2 text-right whitespace-nowrap">Collection Amt.</th>
           <th className="border border-blue-500 px-3 py-2 text-right whitespace-nowrap">
             Net Amount
           </th>
@@ -685,7 +695,7 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
             rows.push(
               <tr key={`staff-${staffName}-${groupIndex}`} className="bg-slate-100">
                 <td
-                  colSpan={8}
+                  colSpan={9}
                   className="border border-slate-200 px-3 py-2 text-left text-xs font-semibold text-slate-700"
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -931,7 +941,7 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
                         <div className="grid grid-cols-1 gap-2.5">
                           {(leadStatusFilter !== "live" || leadGrouping === "followupClosedBy") && (
                             <div className="w-full space-y-1">
-                              <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Date range</span>
+                              <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Date Range Filter</span>
                               <MyDatePicker
                                 setDates={setDates}
                                 dates={dates}
@@ -1121,7 +1131,7 @@ const isReadOnly = item?.leadConfirmed || item?.leadLost
                 </div>
               ) : (
                 <>
-                  <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+                  <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto">
                     {leadViewMode === "summary"
                       ? renderSummaryTable(visibleTableData)
                       : renderTable(visibleTableData)}

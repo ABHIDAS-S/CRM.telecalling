@@ -1,14 +1,14 @@
 import React, { forwardRef, useEffect, useState, useMemo, useCallback, useRef } from "react"
 import DatePicker from "react-datepicker"
 import "react-datepicker/dist/react-datepicker.css"
-import UseFetch from "../../../hooks/useFetch"
 import { useNavigate } from "react-router-dom"
 import { PaymentHistoryModal } from "../../../components/primaryUser/PaymentHistoryModal"
 import { LeadhistoryModal } from "../../../components/primaryUser/LeadhistoryModal"
 import { CollectionupdateModal } from "../../../components/primaryUser/CollectionupdateModal"
 import api from "../../../api/api"
 import { useSelector } from "react-redux"
-import SearchBar from "../../../components/common/SearchBar"
+import SearchBar, { defaultLeadMatcher } from "../../../components/common/SearchBar"
+import { useInfiniteQuery } from "@tanstack/react-query"
 import SkeletonTable from "../../../components/loader/SkeletonTable"
 import {
   Eye,
@@ -44,6 +44,7 @@ const formatDateForInput = (date) => {
   const day = String(date.getDate()).padStart(2, "0")
   return `${year}-${month}-${day}`
 }
+const matchServerResults = () => true
 
 const CalendarDateInput = forwardRef(({ value, onClick, ariaLabel }, ref) => (
   <button
@@ -124,7 +125,13 @@ export default function ClosedLeads() {
       endDate: formatDateForInput(today)
     }
   })
-  const [closedLeadsPage, setClosedLeadsPage] = useState(1)
+  const [searchText, setSearchText] = useState("")
+  const [debouncedSearch, setDebouncedSearch] = useState("")
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchText.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [searchText])
 
   console.log(selectedData)
   const [selectedLeadId, setselectedLeadId] = useState(null)
@@ -157,36 +164,36 @@ export default function ClosedLeads() {
     (branch) => branch.companyBranch.selectedBranch
   )
   console.log(selectedreduxbranch)
-  const closedLeadsUrl = useMemo(() => {
-    if (
-      !selectedreduxbranch ||
-      !closedDateRange.startDate ||
-      !closedDateRange.endDate
-    ) {
-      return null
-    }
-
-    const params = new URLSearchParams({
-      selectedBranch: selectedreduxbranch,
-      startDate: closedDateRange.startDate,
-      endDate: closedDateRange.endDate,
-      page: String(closedLeadsPage),
-      limit: "50"
-    })
-
-    return `/lead/closedleads?${params.toString()}`
-  }, [
-    selectedreduxbranch,
-    closedDateRange.startDate,
-    closedDateRange.endDate,
-    closedLeadsPage
-  ])
-  const {
-    data: closedleads,
-    loading: closedLeadsLoading,
-    refreshHook: refreshClosedLeads
-  } = UseFetch(closedLeadsUrl, { cacheTime: 30_000 })
-  const pageLoading = closedLeadsLoading && closedLeadsPage === 1
+  const queryClosedLeads = async ({ pageParam, signal, queryKey }) => (await api.get("/lead/closedleads", {
+    signal,
+    params: { selectedBranch: selectedreduxbranch, startDate: closedDateRange.startDate, endDate: closedDateRange.endDate, search: queryKey[4], page: pageParam, limit: 50 }
+  })).data.data
+  const baseQuery = useInfiniteQuery({
+    queryKey: ["closed-leads", selectedreduxbranch, closedDateRange.startDate, closedDateRange.endDate, ""],
+    enabled: Boolean(selectedreduxbranch && closedDateRange.startDate && closedDateRange.endDate),
+    initialPageParam: 1,
+    queryFn: queryClosedLeads,
+    getNextPageParam: (lastPage) => lastPage?.pagination?.hasNextPage ? lastPage.pagination.currentPage + 1 : undefined,
+    staleTime: 30_000
+  })
+  const hasLocalMatch = useMemo(() => (baseQuery.data?.pages || [])
+    .flatMap((page) => page?.closedLeads || [])
+    .some((lead) => defaultLeadMatcher(lead, debouncedSearch) && (
+      selectedProduct === "all" || getLeadProductNames(lead).some((name) => name.trim().toLowerCase() === selectedProduct)
+    )), [baseQuery.data, debouncedSearch, selectedProduct])
+  const useRemoteSearch = Boolean(debouncedSearch && baseQuery.data && baseQuery.hasNextPage && !hasLocalMatch)
+  const searchQuery = useInfiniteQuery({
+    queryKey: ["closed-leads", selectedreduxbranch, closedDateRange.startDate, closedDateRange.endDate, debouncedSearch],
+    enabled: useRemoteSearch,
+    initialPageParam: 1,
+    queryFn: queryClosedLeads,
+    getNextPageParam: (lastPage) => lastPage?.pagination?.hasNextPage ? lastPage.pagination.currentPage + 1 : undefined,
+    staleTime: 30_000
+  })
+  const activeQuery = useRemoteSearch ? searchQuery : baseQuery
+  const { data: closedLeadPages, isLoading: pageLoading, isFetching: closedLeadsLoading, fetchNextPage, refetch: refreshClosedLeads } = activeQuery
+  const hasNextClosedLeadsPage = debouncedSearch && !useRemoteSearch ? false : activeQuery.hasNextPage
+  const closedleads = closedLeadPages?.pages?.at(-1)
   // Product data is only used by the inactive performance drill-down handlers;
   // do not fetch an entire branch catalogue when opening Closed Leads.
   const branchProduct = useMemo(() => [], [])
@@ -206,7 +213,6 @@ export default function ClosedLeads() {
     )
   }, [])
   useEffect(() => {
-    setClosedLeadsPage(1)
     loadingNextPageRef.current = false
     setTableData([])
     setFilteredLeads([])
@@ -214,9 +220,9 @@ export default function ClosedLeads() {
   }, [
     selectedreduxbranch,
     closedDateRange.startDate,
-    closedDateRange.endDate
+    closedDateRange.endDate,
+    debouncedSearch
   ])
-  const hasNextClosedLeadsPage = Boolean(closedleads?.pagination?.hasNextPage)
   const loadNextClosedLeadsPage = useCallback(() => {
     if (
       !hasNextClosedLeadsPage ||
@@ -227,8 +233,8 @@ export default function ClosedLeads() {
     }
 
     loadingNextPageRef.current = true
-    setClosedLeadsPage((page) => page + 1)
-  }, [hasNextClosedLeadsPage, closedLeadsLoading])
+    fetchNextPage()
+  }, [hasNextClosedLeadsPage, closedLeadsLoading, fetchNextPage])
   const handleClosedLeadsScroll = useCallback(
     (event) => {
       const { scrollTop, clientHeight, scrollHeight } = event.currentTarget
@@ -321,7 +327,7 @@ export default function ClosedLeads() {
   useEffect(() => {
     if (!paymenthistoryModal || !selectedLeadId) return
 
-    const selectedLead = closedleads?.closedLeads?.find(
+    const selectedLead = closedLeadPages?.pages?.flatMap((page) => page.closedLeads || []).find(
       (item) => item.leadId === selectedLeadId
     )
     if (!selectedLead) return
@@ -329,7 +335,7 @@ export default function ClosedLeads() {
     setselectedCollection(selectedLead)
     setpaymentHistoryList(selectedLead.paymentHistory || [])
     setBalanceAmount(selectedLead.balanceAmount)
-  }, [paymenthistoryModal, closedleads, selectedLeadId])
+  }, [paymenthistoryModal, closedLeadPages, selectedLeadId])
   console.log(paymentHistoryList)
   useEffect(() => {
     if (loggedUserBranches && loggedUserBranches.length > 0) {
@@ -340,26 +346,12 @@ export default function ClosedLeads() {
   console.log("Hh")
   useEffect(() => {
     console.log(closedleads)
-    if (!closedleads?.closedLeads) return
-
-    setTableData((currentGroups) => {
-      const currentLeads = currentGroups.flatMap((group) => group?.leads || [])
-      const nextLeads =
-        closedLeadsPage === 1
-          ? closedleads.closedLeads
-          : [
-              ...currentLeads,
-              ...closedleads.closedLeads.filter(
-                (lead) =>
-                  !currentLeads.some(
-                    (currentLead) => String(currentLead._id) === String(lead._id)
-                  )
-              )
-            ]
-
-      return normalizeTableData(nextLeads)
-    })
-  }, [closedleads, closedLeadsPage])
+    if (!closedLeadPages) return
+    const uniqueLeads = new Map(closedLeadPages.pages.flatMap((page) => page?.closedLeads || [])
+      .filter((lead) => useRemoteSearch || !debouncedSearch || defaultLeadMatcher(lead, debouncedSearch))
+      .map((lead) => [String(lead._id), lead]))
+    setTableData(normalizeTableData([...uniqueLeads.values()]))
+  }, [closedLeadPages, debouncedSearch, useRemoteSearch])
   const normalizeTableData = (data) => {
     if (Array.isArray(data)) {
       return [{ staffName: null, leads: data }]
@@ -988,6 +980,9 @@ export default function ClosedLeads() {
               <SearchBar
                 data={leadsForSearch}
                 onFilteredData={handleFilteredLeads}
+                onSearchChange={setSearchText}
+                matcher={matchServerResults}
+                showCount={false}
                 placeholder="Search customer, mobile, license or product..."
               />
             </div>
@@ -1198,6 +1193,7 @@ export default function ClosedLeads() {
                           <p className="mt-1 text-xs text-slate-400">
                             Try changing the search or filters.
                           </p>
+                          {hasNextClosedLeadsPage && <button type="button" onClick={loadNextClosedLeadsPage} disabled={closedLeadsLoading} className="mt-3 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-blue-700 disabled:opacity-50">{closedLeadsLoading ? "Loading more…" : "Load more leads"}</button>}
                         </div>
                       </div>
                     )

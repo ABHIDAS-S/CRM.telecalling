@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import PropTypes from "prop-types"
-import { BellRing, Eye } from "lucide-react"
+import { BellRing, Eye, Search } from "lucide-react"
 import api from "../../api/api"
 import { LeadhistoryModal } from "./LeadhistoryModal"
 
@@ -961,10 +961,16 @@ function AchievedLeadsModal({
   onViewLead
 }) {
   const navigate = useNavigate()
+  const [search, setSearch] = useState("")
 console.log("h")
   const location = useLocation()
   const uniqueLeads = [...new Map((leads || []).filter((lead) => lead?.leadMongoId)
     .map((lead) => [lead.leadMongoId, lead])).values()]
+  const searchTerm = search.trim().toLowerCase()
+  const filteredLeads = searchTerm
+    ? uniqueLeads.filter((lead) => [lead.customerName, lead.mobile, ...(lead.categoryItems || []).map((item) => item?.licenseNumber)]
+        .some((value) => String(value ?? "").toLowerCase().includes(searchTerm)))
+    : uniqueLeads
 
   const viewLeadMaster = (lead) => {
     const leadMongoId = lead?.leadMongoId || lead?._id
@@ -986,16 +992,20 @@ console.log("h")
 
 <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Achieved leads">
   <div className="flex max-h-[94vh] w-[calc(100vw-2rem)] max-w-[1440px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-    <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-4 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
       <div>
         <p className="text-sm font-semibold text-slate-800">
           <span className="mr-2 text-blue-500">●</span>Achieved Records
         </p>
         <p className="mt-0.5 text-xs text-slate-500">{userName || "Selected user"}</p>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search achieved records by customer name, mobile or license number" placeholder="Search name, mobile or license" className="h-9 w-48 rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 sm:w-64" />
+        </div>
         <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-500">
-          {uniqueLeads.length} total
+          {filteredLeads.length} {searchTerm ? `of ${uniqueLeads.length}` : "total"}
         </span>
         <button
           type="button"
@@ -1008,7 +1018,7 @@ console.log("h")
     </div>
 
     <div className="overflow-y-auto overflow-x-auto p-3 sm:p-4">
-      {uniqueLeads.length ? (
+      {filteredLeads.length ? (
         <div className="min-w-[1300px] overflow-hidden border border-slate-300">
           <table className="min-w-[1300px] w-full table-auto whitespace-nowrap border-collapse text-xs">
             <thead className="bg-blue-600 text-[11px] uppercase tracking-wide text-white">
@@ -1025,7 +1035,7 @@ console.log("h")
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {uniqueLeads.map((lead) => {
+              {filteredLeads.map((lead) => {
 console.log(lead?.categoryItems)
                 const displayName = lead.customerName || lead.leadId || "—";
                 const showTooltip = displayName !== "—" && displayName.length > 20; // adjust threshold as needed
@@ -1114,7 +1124,7 @@ console.log(lead?.categoryItems)
         </div>
       ) : (
         <p className="py-8 text-center text-sm text-slate-500">
-          No achieved leads found for this user.
+          {searchTerm ? "No matching achieved records found." : "No achieved leads found for this user."}
         </p>
       )}
     </div>
