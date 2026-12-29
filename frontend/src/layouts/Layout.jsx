@@ -52,7 +52,7 @@ const Layout = () => {
   console.log(categoryId)
   console.log(selectedCategory)
   console.log(performanceModalOpen)
-  const isAuthPage = location.pathname === "/"
+  const isAuthPage = ["/", "/login", "/forgot-password", "/reset-password", "/change-password"].includes(location.pathname)
   const [targetData, setTargetData] = useState([])
   console.log(targetData)
   const [avatarOpen, setAvatarOpen] = useState(false)

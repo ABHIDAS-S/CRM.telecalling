@@ -423,7 +423,7 @@ console.log(loggedUser?.role)
             />
           </td>
 
-          <td className="relative border border-gray-200 px-3 py-2 text-xs whitespace-nowrap">
+          <td className="relative border border-gray-200 px-3 py-2 text-xs whitespace-normal break-words [overflow-wrap:anywhere]">
             {item?.customerName?.mobile}
           </td>
 

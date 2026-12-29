@@ -971,6 +971,26 @@ console.log("h")
     ? uniqueLeads.filter((lead) => [lead.customerName, lead.mobile, ...(lead.categoryItems || []).map((item) => item?.licenseNumber)]
         .some((value) => String(value ?? "").toLowerCase().includes(searchTerm)))
     : uniqueLeads
+  const getRecordAmounts = (lead) => {
+    const isAmountTarget = String(lead.measurementType || "").trim().toLowerCase() === "amount"
+    const collectionAmount = Number(isAmountTarget
+      ? lead.targetCollectionAmount ?? lead.verifiedCategoryAmount ?? lead.achievedValue ?? 0
+      : lead.totalPaidAmount || 0)
+    const achievedAmount = isAmountTarget
+      ? Number(lead.achievedValue || 0)
+      : lead.netAmount == null || lead.taxAmount == null
+        ? null
+        : Number(lead.netAmount) - Number(lead.taxAmount)
+    return { achievedAmount, collectionAmount }
+  }
+  const totals = filteredLeads.reduce((sum, lead) => {
+    const { achievedAmount, collectionAmount } = getRecordAmounts(lead)
+    if (achievedAmount == null || !Number.isFinite(achievedAmount)) sum.achievedMissing = true
+    else sum.achieved += achievedAmount
+    if (!Number.isFinite(collectionAmount)) sum.collectionMissing = true
+    else sum.collection += collectionAmount
+    return sum
+  }, { achieved: 0, collection: 0, achievedMissing: false, collectionMissing: false })
 
   const viewLeadMaster = (lead) => {
     const leadMongoId = lead?.leadMongoId || lead?._id
@@ -1039,12 +1059,7 @@ console.log("h")
 console.log(lead?.categoryItems)
                 const displayName = lead.customerName || lead.leadId || "—";
                 const showTooltip = displayName !== "—" && displayName.length > 20; // adjust threshold as needed
-                const isAmountTarget = String(lead.measurementType || "")
-                  .trim()
-                  .toLowerCase() === "amount";
-                const collectionAmount = isAmountTarget
-                  ? lead.targetCollectionAmount ?? lead.verifiedCategoryAmount ?? lead.achievedValue ?? 0
-                  : lead.totalPaidAmount || 0;
+                const { achievedAmount, collectionAmount } = getRecordAmounts(lead)
 
                 return (
                   <tr key={lead.leadMongoId} className="hover:bg-slate-50">
@@ -1107,11 +1122,7 @@ console.log(lead?.categoryItems)
                       </button>
                     </td>
                     <td className="whitespace-nowrap border-r border-slate-200 px-2 py-2 text-right font-semibold text-green-700">
-                      ₹ {Number(
-                        Number(lead.discountAmount || 0) > 0
-                          ? 0
-                          : lead.achievedValue || 0
-                      ).toLocaleString("en-IN")}
+                      {achievedAmount == null || !Number.isFinite(achievedAmount) ? "—" : `₹ ${achievedAmount.toLocaleString("en-IN")}`}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-semibold text-slate-700">
                       ₹ {Number(collectionAmount).toLocaleString("en-IN")}
@@ -1120,6 +1131,13 @@ console.log(lead?.categoryItems)
                 );
               })}
             </tbody>
+            <tfoot className="border-t border-slate-300 bg-slate-50 text-xs font-bold">
+              <tr>
+                <td colSpan={7} />
+                <td className="border-r border-slate-200 px-2 py-2 text-right text-emerald-700" aria-label="Achieved total before tax">{totals.achievedMissing ? "—" : `₹ ${totals.achieved.toLocaleString("en-IN")}`}</td>
+                <td className="px-3 py-2 text-right text-slate-800" aria-label="Collection total">{totals.collectionMissing ? "—" : `₹ ${totals.collection.toLocaleString("en-IN")}`}</td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       ) : (

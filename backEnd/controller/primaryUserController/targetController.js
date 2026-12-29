@@ -3110,7 +3110,12 @@ export const gettargetResult = async (req, res) => {
             }
           }
 
+          // Keep otherwise eligible discounted quantity leads visible in the
+          // drilldown, but do not count them toward quantity targets.
+          const excludedDiscountedQuantity =
+            !isAmountTarget && num(lead.discountAmount) > 0 && leadAchievement > 0;
           if (leadAchievement <= 0) continue;
+          if (excludedDiscountedQuantity) leadAchievement = 0;
 
           const achievedByUser = ensureUser(
             achievedByUserId,
@@ -3140,7 +3145,7 @@ export const gettargetResult = async (req, res) => {
 
             product.achieved += isAmountTarget
               ? leadAchievement / itemCount
-              : 1;
+              : leadAchievement;
           }
 
           achievedByUser.categories.push({
