@@ -985,6 +985,8 @@ console.log("h")
           : Number(lead.netAmount) - Number(lead.taxAmount)
     return { achievedAmount, collectionAmount }
   }
+  const isExcludedByDiscount = (lead) =>
+    String(lead.measurementType || "").trim().toLowerCase() !== "amount" && Number(lead.discountAmount || 0) > 0
   const totals = filteredLeads.reduce((sum, lead) => {
     const { achievedAmount, collectionAmount } = getRecordAmounts(lead)
     if (achievedAmount == null || !Number.isFinite(achievedAmount)) sum.achievedMissing = true
@@ -1039,6 +1041,9 @@ console.log("h")
       </div>
     </div>
 
+    {filteredLeads.some(isExcludedByDiscount) && (
+      <p className="px-4 pt-2 text-xs text-slate-600"><span className="font-bold text-red-600">*</span> Excluded from the quantity target because the lead has a discount.</p>
+    )}
     <div className="flex min-h-0 flex-1 flex-col p-3 sm:p-4">
     <div className="min-h-0 flex-1 overflow-auto">
       {filteredLeads.length ? (
@@ -1062,7 +1067,7 @@ console.log("h")
 console.log(lead?.categoryItems)
                 const displayName = lead.customerName || lead.leadId || "—";
                 const { achievedAmount, collectionAmount } = getRecordAmounts(lead)
-                const excludedByDiscount = String(lead.measurementType || "").trim().toLowerCase() !== "amount" && Number(lead.discountAmount || 0) > 0
+                const excludedByDiscount = isExcludedByDiscount(lead)
 
                 return (
                   <tr key={lead.leadMongoId} className="hover:bg-slate-50">
@@ -1122,13 +1127,10 @@ console.log(lead?.categoryItems)
                       </button>
                     </td>
                     <td className="whitespace-nowrap border-r border-slate-200 px-2 py-2 text-right font-semibold text-green-700">
-                      {excludedByDiscount && (
-                        <span className="group relative mr-2 inline-block text-left align-middle">
-                          <span tabIndex={0} aria-label="Discount: excluded from the quantity target because this lead has a discount" className="inline-block cursor-help rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 outline-none focus-visible:ring-2 focus-visible:ring-amber-500">Discount</span>
-                          <span role="tooltip" className="pointer-events-none absolute right-0 top-full z-50 mt-1 w-52 whitespace-normal rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">Excluded from the quantity target because this lead has a discount.</span>
-                        </span>
-                      )}
                       {achievedAmount == null || !Number.isFinite(achievedAmount) ? "—" : `₹ ${achievedAmount.toLocaleString("en-IN")}`}
+                      {excludedByDiscount && (
+                        <span className="ml-1 text-red-600" aria-label="Excluded from the quantity target because of a discount">*</span>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-semibold text-slate-700">
                       ₹ {Number(collectionAmount).toLocaleString("en-IN")}
