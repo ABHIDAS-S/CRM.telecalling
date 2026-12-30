@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react"
 import { X, Search, FileSpreadsheet } from "lucide-react"
+import Select from "react-select"
 import UseFetch from "../../hooks/useFetch"
 import PropTypes from "prop-types"
 import LeadAssignmentEditor from "./LeadAssignmentEditor"
@@ -88,6 +89,7 @@ export default function IncentiveLeadsModal({
   onClose = () => {}
 }) {
   const [search, setSearch] = useState("")
+  const [selectedProduct, setSelectedProduct] = useState("")
   const [editingLead, setEditingLead] = useState(null)
   const [success, setSuccess] = useState("")
   const [viewMode, setViewMode] = useState("leads")
@@ -141,18 +143,18 @@ export default function IncentiveLeadsModal({
     return [...columns.values()]
   }, [leads])
 
-  const filtered = leads.filter(
-    (l) =>
-      String(l.leadId || "")
-        .toLowerCase()
-        .includes(search.toLowerCase()) ||
-      String(l.partyName || "")
-        .toLowerCase()
-        .includes(search.toLowerCase()) ||
-      String(l.productName || "")
-        .toLowerCase()
-        .includes(search.toLowerCase())
+  const productOptions = useMemo(
+    () => [...new Set(leads.map((lead) => lead.productName || "Unspecified product"))]
+      .sort((a, b) => a.localeCompare(b)),
+    [leads]
   )
+
+  const filtered = leads.filter((lead) => {
+    const matchesProduct = !selectedProduct || (lead.productName || "Unspecified product") === selectedProduct
+    const query = search.toLowerCase()
+    return matchesProduct && [lead.leadId, lead.partyName, lead.productName]
+      .some((value) => String(value || "").toLowerCase().includes(query))
+  })
 
   const productRows = useMemo(() => {
     const products = new Map()
@@ -227,8 +229,9 @@ export default function IncentiveLeadsModal({
             </button>
           </div>
 
-          <div className="mt-2.5 flex items-center justify-between gap-2">
-            <div className="relative flex-1 max-w-xs">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-1 flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px] flex-1 max-w-xs">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
               <input
                 value={search}
@@ -236,6 +239,24 @@ export default function IncentiveLeadsModal({
                 placeholder={viewMode === "products" ? "Search product..." : "Search lead ID or party..."}
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
               />
+            </div>
+            <Select
+              aria-label="Filter by product"
+              value={{ value: selectedProduct, label: selectedProduct || "All products" }}
+              onChange={(option) => setSelectedProduct(option?.value || "")}
+              options={[{ value: "", label: "All products" }, ...productOptions.map((product) => ({ value: product, label: product }))]}
+              className="w-full sm:w-64"
+              menuPortalTarget={document.body}
+              menuPosition="fixed"
+              menuPlacement="auto"
+              styles={{
+                control: (base, state) => ({ ...base, minHeight: 38, borderRadius: 10, borderColor: state.isFocused ? "#60a5fa" : "#e2e8f0", backgroundColor: state.isFocused ? "#fff" : "#f8fafc", boxShadow: state.isFocused ? "0 0 0 3px #dbeafe" : "none", cursor: "pointer", fontSize: 14, ":hover": { borderColor: "#93c5fd" } }),
+                menuPortal: (base) => ({ ...base, zIndex: 100 }),
+                menu: (base) => ({ ...base, borderRadius: 12, overflow: "hidden", padding: 4, border: "1px solid #e2e8f0", boxShadow: "0 12px 30px rgba(15, 23, 42, 0.16)" }),
+                option: (base, state) => ({ ...base, borderRadius: 8, cursor: "pointer", fontSize: 13, backgroundColor: state.isSelected ? "#eff6ff" : state.isFocused ? "#f1f5f9" : "white", color: state.isSelected ? "#1d4ed8" : "#334155" }),
+                indicatorSeparator: () => ({ display: "none" })
+              }}
+            />
             </div>
             <div className="flex items-center gap-2">
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">

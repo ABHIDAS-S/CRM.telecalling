@@ -385,7 +385,7 @@ const MarketingDashboard = () => {
   )
   const { data: pendingTask, loading: pendingTaskLoading } = UseFetch(
     reduxselectedBranch && user?._id &&
-      `/lead/branchwise-marketing-pending-tasks?branchId=${reduxselectedBranch}&ownLead=${leadCountScope === "owned"}&staffId=${user?._id || ""}`
+      `/lead/branchwise-marketing-pending-tasks?branchId=${reduxselectedBranch}&ownLead=false`
   )
   console.log(pendingTask)
   useEffect(() => {

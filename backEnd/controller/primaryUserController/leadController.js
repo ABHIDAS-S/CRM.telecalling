@@ -12850,11 +12850,8 @@ export const GetrespectedleadTask = async (req, res) => {
       ownTask=true:
         [logged-in user only]
 
-      Admin and ownTask=false:
+      Admin or Manager and ownTask=false:
         null = no taskallocatedTo restriction
-
-      Manager and ownTask=false:
-        [manager id + ids of staff assigned under manager]
 
       Staff:
         [logged-in user only]
@@ -12864,26 +12861,9 @@ export const GetrespectedleadTask = async (req, res) => {
     if (isOwnTask) {
       // Highest priority: return only the user's own tasks.
       allowedUserIds = [userObjectId];
-    } else if (isAdmin) {
-      // Admin can access every valid task in the selected branch.
+    } else if (isAdmin || isManager) {
+      // Admins and managers can access every valid task in the selected branch.
       allowedUserIds = null;
-    } else if (isManager) {
-      /*
-        Change Staff to the exact model that contains:
-        {
-          assignedto: ObjectId
-        }
-      */
-      const assignedStaff = await Staff.find({
-        assignedto: userObjectId,
-      })
-        .select("_id")
-        .lean();
-
-      const assignedStaffIds = assignedStaff.map((staff) => staff._id);
-
-      // Manager's own tasks + direct subordinate staff tasks.
-      allowedUserIds = [userObjectId, ...assignedStaffIds];
     } else {
       // Normal staff only get their own tasks.
       allowedUserIds = [userObjectId];
@@ -12934,10 +12914,10 @@ export const GetrespectedleadTask = async (req, res) => {
     /*
       An allocation is actionable for its assignee even when the lead belongs
       to another branch. For example, a CAMET user assigned an ACCUANET lead
-      must still receive that task. Admin's All Task view remains restricted
-      to the branch selected in the UI.
+      must still receive that task. Admin and manager All Task views are
+      restricted to the branch selected in the UI.
     */
-    if (isAdmin && !isOwnTask) {
+    if ((isAdmin || isManager) && !isOwnTask) {
       query.leadBranch = branchObjectId;
     }
 
@@ -13132,9 +13112,8 @@ export const GetrespectedleadTask = async (req, res) => {
       Event Log modal.
 
       Example:
-      A Manager with ownTask=false may receive:
-      - tasks allocated to the manager
-      - tasks allocated to the manager's assigned staff
+      A Manager with ownTask=false receives all eligible tasks in the
+      selected branch, regardless of assignee.
 
       A Manager with ownTask=true receives:
       - only tasks allocated directly to the manager
@@ -13190,8 +13169,8 @@ export const GetrespectedleadTask = async (req, res) => {
         );
       }
 
-      // Admin, when ownTask=false, can access all valid branch tasks.
-      if (isAdmin) {
+      // Admins and managers, when ownTask=false, can access all valid branch tasks.
+      if (isAdmin || isManager) {
         return true;
       }
 

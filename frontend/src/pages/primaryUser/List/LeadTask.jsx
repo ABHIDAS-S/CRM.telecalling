@@ -213,9 +213,9 @@ console.log(data)
               closedDate: log?.submissionDate,
               matchedlog: log,
               activityLog: entry.activityLog || activitylog,
-              taskallocatedTo: entry.taskallocatedTo,
-              taskallocatedBy: entry.taskallocatedBy,
-              sameUser: loggedUser?._id === entry.taskallocatedTo?._id
+              taskallocatedTo: log.taskallocatedTo,
+              taskallocatedBy: log.taskallocatedBy,
+              sameUser: loggedUser?._id === log.taskallocatedTo?._id
             })
           }
         })
@@ -283,9 +283,9 @@ console.log(finalOutput)
             email: entry?.email,
             activityLog: entry.activityLog || activitylog,
             matchedlog: matchedLog,
-            taskallocatedTo: entry?.taskallocatedTo,
-            taskallocatedBy: entry?.taskallocatedBy,
-            sameUser: loggedUser?._id === entry.taskallocatedTo?._id
+            taskallocatedTo: matchedLog?.taskallocatedTo,
+            taskallocatedBy: matchedLog?.taskallocatedBy,
+            sameUser: loggedUser?._id === matchedLog?.taskallocatedTo?._id
           })
         }
       })
