@@ -978,9 +978,11 @@ console.log("h")
       : lead.totalPaidAmount || 0)
     const achievedAmount = isAmountTarget
       ? Number(lead.achievedValue || 0)
-      : lead.netAmount == null || lead.taxAmount == null
-        ? null
-        : Number(lead.netAmount) - Number(lead.taxAmount)
+      : Number(lead.discountAmount || 0) > 0
+        ? 0
+        : lead.netAmount == null || lead.taxAmount == null
+          ? null
+          : Number(lead.netAmount) - Number(lead.taxAmount)
     return { achievedAmount, collectionAmount }
   }
   const totals = filteredLeads.reduce((sum, lead) => {
@@ -1037,44 +1039,42 @@ console.log("h")
       </div>
     </div>
 
-    <div className="overflow-y-auto overflow-x-auto p-3 sm:p-4">
+    <div className="flex min-h-0 flex-1 flex-col p-3 sm:p-4">
+    <div className="min-h-0 flex-1 overflow-auto">
       {filteredLeads.length ? (
-        <div className="min-w-[1300px] overflow-hidden border border-slate-300">
-          <table className="min-w-[1300px] w-full table-auto whitespace-nowrap border-collapse text-xs">
-            <thead className="bg-blue-600 text-[11px] uppercase tracking-wide text-white">
+        <div className="min-w-[1000px] border border-slate-300">
+          <table className="w-full table-fixed border-collapse text-xs">
+            <thead className="sticky top-0 z-20 whitespace-nowrap bg-blue-600 text-[11px] uppercase tracking-wide text-white">
               <tr>
-                <th className="w-[17%] border-r border-blue-400 px-2 py-2 text-left">Name</th>
-                <th className="w-[8%] border-r border-blue-400 px-2 py-2 text-left">Lead ID</th>
-                <th className="w-[10%] border-r border-blue-400 px-2 py-2 text-left">Mobile</th>
+                <th className="w-[20%] border-r border-blue-400 px-2 py-2 text-left">Name</th>
+                <th className="w-[6%] border-r border-blue-400 px-2 py-2 text-left">Lead ID</th>
+                <th className="w-[11%] border-r border-blue-400 px-2 py-2 text-left">Mobile</th>
                 <th className="w-[8%] border-r border-blue-400 px-2 py-2 text-center">License No.</th>
-                <th className="w-[10%] border-r border-blue-400 px-2 py-2 text-center">Product Name</th>
-                <th className="w-[8%] border-r border-blue-400 px-2 py-2 text-center">Event Log</th>
-                <th className="w-[8%] border-r border-blue-400 px-2 py-2 text-center">View</th>
-                <th className="w-[11%] border-r border-blue-400 px-1 py-2 text-right">₹ Achv. Amt. (Before Tax)</th>
-                <th className="w-[14%] px-2 py-2 text-right">₹ Collection Amount</th>
+                <th className="w-[12%] border-r border-blue-400 px-2 py-2 text-center">Product Name</th>
+                <th className="w-[7%] border-r border-blue-400 px-2 py-2 text-center">Event Log</th>
+                <th className="w-[7%] border-r border-blue-400 px-2 py-2 text-center">View</th>
+                <th className="w-[15%] border-r border-blue-400 px-1 py-2 text-right text-[10px] tracking-normal">₹ Achv. Amt. (Before Tax)</th>
+                <th className="w-[14%] px-2 py-2 text-right text-[10px] tracking-normal">₹ Collection Amount</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredLeads.map((lead) => {
 console.log(lead?.categoryItems)
                 const displayName = lead.customerName || lead.leadId || "—";
-                const showTooltip = displayName !== "—" && displayName.length > 20; // adjust threshold as needed
                 const { achievedAmount, collectionAmount } = getRecordAmounts(lead)
+                const excludedByDiscount = String(lead.measurementType || "").trim().toLowerCase() !== "amount" && Number(lead.discountAmount || 0) > 0
 
                 return (
                   <tr key={lead.leadMongoId} className="hover:bg-slate-50">
-                    {/* Name with custom tooltip (positioned above) */}
-                    <td className="border-r border-slate-200 px-3 py-2">
-                      <div className="group relative block max-w-full">
-                        {/* Visible truncated name */}
-                        <div className="truncate font-semibold text-slate-800">
+                    <td className="relative border-r border-slate-200 px-2 py-2 hover:z-30 focus-within:z-30">
+                      <div className="group relative w-fit max-w-full">
+                        <span tabIndex={0} className="block max-w-full truncate font-semibold text-slate-800 outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
                           {displayName}
-                        </div>
+                        </span>
 
-                        {/* Tooltip */}
-                        {showTooltip && (
+                        {displayName !== "—" && (
                           <div
-                            className="pointer-events-none absolute bottom-full left-0 z-50 mb-1 hidden w-max max-w-[min(24rem,calc(100vw-3rem))] whitespace-normal break-words rounded-md bg-slate-900 px-2 py-1 text-xs text-white shadow-lg group-hover:block"
+                            className="pointer-events-none absolute left-0 top-full z-50 mt-1 w-max max-w-[min(24rem,calc(100vw-3rem))] whitespace-normal break-words rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
                             role="tooltip"
                           >
                             {displayName}
@@ -1086,16 +1086,16 @@ console.log(lead?.categoryItems)
                     <td className="border-r border-slate-200 px-3 py-2 font-semibold text-slate-700">
                       {lead.leadId || "—"}
                     </td>
-                    <td className="border-r border-slate-200 px-3 py-2 text-slate-700">
+                    <td className="break-words border-r border-slate-200 px-2 py-2 text-slate-700">
                       {lead.mobile || "—"}
                     </td>
-                    <td className="border-r border-slate-200 px-3 py-2 text-center font-medium text-red-500">
+                    <td className="break-words border-r border-slate-200 px-2 py-2 text-center font-medium text-red-500">
                       {(lead.categoryItems || [])
                         .map((item) => item.licenseNumber)
                         .filter(Boolean)
                         .join(", ") || "—"}
                     </td>
-                    <td className="border-r border-slate-200 px-3 py-2 text-center font-medium text-blue-700">
+                    <td className="break-words border-r border-slate-200 px-2 py-2 text-center font-medium text-blue-700">
                       {(lead.categoryItems || [])
                         .map((item) => item.name)
                         .filter(Boolean)
@@ -1115,13 +1115,19 @@ console.log(lead?.categoryItems)
                       <button
                         type="button"
                         onClick={() => viewLeadMaster(lead)}
-                        className="inline-flex items-center gap-1 rounded bg-blue-600 px-4 py-1 text-xs font-semibold text-white transition hover:bg-blue-700"
+                        className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-xs font-semibold text-white transition hover:bg-blue-700"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         View
                       </button>
                     </td>
                     <td className="whitespace-nowrap border-r border-slate-200 px-2 py-2 text-right font-semibold text-green-700">
+                      {excludedByDiscount && (
+                        <span className="group relative mr-2 inline-block text-left align-middle">
+                          <span tabIndex={0} aria-label="Discount: excluded from the quantity target because this lead has a discount" className="inline-block cursor-help rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 outline-none focus-visible:ring-2 focus-visible:ring-amber-500">Discount</span>
+                          <span role="tooltip" className="pointer-events-none absolute right-0 top-full z-50 mt-1 w-52 whitespace-normal rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">Excluded from the quantity target because this lead has a discount.</span>
+                        </span>
+                      )}
                       {achievedAmount == null || !Number.isFinite(achievedAmount) ? "—" : `₹ ${achievedAmount.toLocaleString("en-IN")}`}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-semibold text-slate-700">
@@ -1131,7 +1137,7 @@ console.log(lead?.categoryItems)
                 );
               })}
             </tbody>
-            <tfoot className="border-t border-slate-300 bg-slate-50 text-xs font-bold">
+            <tfoot className="sticky bottom-0 z-20 border-t border-slate-300 bg-slate-50 text-xs font-bold">
               <tr>
                 <td colSpan={7} />
                 <td className="border-r border-slate-200 px-2 py-2 text-right text-emerald-700" aria-label="Achieved total before tax">{totals.achievedMissing ? "—" : `₹ ${totals.achieved.toLocaleString("en-IN")}`}</td>
@@ -1145,6 +1151,7 @@ console.log(lead?.categoryItems)
           {searchTerm ? "No matching achieved records found." : "No achieved leads found for this user."}
         </p>
       )}
+    </div>
     </div>
   </div>
 </div>
